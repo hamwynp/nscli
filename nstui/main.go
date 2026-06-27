@@ -61,7 +61,7 @@ func openTUI() {
 		fmt.Fprintln(os.Stderr, "error loading host list:", err)
 		os.Exit(1)
 	}
-	if err := tui.Run(s.Hosts); err != nil {
+	if err := tui.Run(s.Hosts, s.Groups); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
