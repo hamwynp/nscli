@@ -6,17 +6,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hamwynp/nscli/internal/daemon"
 	"github.com/hamwynp/nscli/internal/store"
 	"github.com/hamwynp/nscli/internal/tui"
 )
 
 var monitorCmd = &cobra.Command{
 	Use:   "monitor",
-	Short: "Monitor network hosts",
-	Long:  "Open the live monitoring TUI for all tracked hosts.",
-	RunE: func(cmd *cobra.Command, args []string) error {
-		return openTUI()
-	},
+	Short: "Monitor network hosts (opens TUI)",
+	RunE:  func(cmd *cobra.Command, args []string) error { return openTUI() },
 }
 
 var monitorAddCmd = &cobra.Command{
@@ -30,14 +28,14 @@ var monitorAddCmd = &cobra.Command{
 		}
 		host := args[0]
 		if s.HasHost(host) {
-			fmt.Fprintf(os.Stderr, "%q is already being monitored\n", host)
+			fmt.Fprintf(os.Stderr, "%q is already monitored\n", host)
 			return nil
 		}
 		s.AddHost(host)
 		if err := s.Save(); err != nil {
 			return err
 		}
-		fmt.Printf("added %q to monitoring list\n", host)
+		fmt.Printf("added %q\n", host)
 		return nil
 	},
 }
@@ -54,28 +52,28 @@ var monitorRemoveCmd = &cobra.Command{
 		}
 		host := args[0]
 		if !s.HasHost(host) {
-			fmt.Fprintf(os.Stderr, "%q is not in the monitoring list\n", host)
+			fmt.Fprintf(os.Stderr, "%q is not monitored\n", host)
 			return nil
 		}
 		s.RemoveHost(host)
 		if err := s.Save(); err != nil {
 			return err
 		}
-		fmt.Printf("removed %q from monitoring list\n", host)
+		fmt.Printf("removed %q\n", host)
 		return nil
 	},
 }
 
 var monitorListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List all monitored hosts",
+	Short: "List monitored hosts",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s, err := store.Load()
 		if err != nil {
 			return err
 		}
 		if len(s.Hosts) == 0 {
-			fmt.Println("no hosts are being monitored")
+			fmt.Println("no hosts monitored")
 			return nil
 		}
 		fmt.Printf("monitored hosts (%d):\n", len(s.Hosts))
@@ -83,6 +81,35 @@ var monitorListCmd = &cobra.Command{
 			fmt.Printf("  • %s\n", h)
 		}
 		return nil
+	},
+}
+
+var monitorDaemonCmd = &cobra.Command{
+	Use:   "daemon",
+	Short: "Start the background monitoring daemon",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return daemon.Run()
+	},
+}
+
+var monitorDaemonStatusCmd = &cobra.Command{
+	Use:   "status",
+	Short: "Show daemon status",
+	Run: func(cmd *cobra.Command, args []string) {
+		pid, running := daemon.IsRunning()
+		if running {
+			fmt.Printf("daemon running  PID=%d\n", pid)
+		} else {
+			fmt.Println("daemon not running")
+		}
+	},
+}
+
+var monitorDaemonInstallCmd = &cobra.Command{
+	Use:   "install-service",
+	Short: "Install systemd user service for the daemon",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return daemon.InstallService()
 	},
 }
 
@@ -95,5 +122,6 @@ func openTUI() error {
 }
 
 func init() {
-	monitorCmd.AddCommand(monitorAddCmd, monitorRemoveCmd, monitorListCmd)
+	monitorDaemonCmd.AddCommand(monitorDaemonStatusCmd, monitorDaemonInstallCmd)
+	monitorCmd.AddCommand(monitorAddCmd, monitorRemoveCmd, monitorListCmd, monitorDaemonCmd)
 }
