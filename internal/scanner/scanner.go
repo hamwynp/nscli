@@ -106,6 +106,29 @@ func FindMaxPacketSize(host string) int {
 	return 56
 }
 
+// FindMinPingInterval returns the smallest inter-ping interval at which the
+// host responds without loss. Tests 200 ms (requires net.ipv4.ping_group_range
+// or root) then falls back to 1 s.
+func FindMinPingInterval(host string) time.Duration {
+	// 200 ms interval — works for unprivileged users on most Linux systems
+	args := []string{"-c", "5", "-W", "2", "-i", "0.2", host}
+	if out, err := exec.Command("ping", args...).Output(); err == nil {
+		r := parsePingOutput(string(out))
+		if r.LossRate == 0 {
+			return 200 * time.Millisecond
+		}
+	}
+	// 1 s interval
+	args = []string{"-c", "5", "-W", "2", "-i", "1", host}
+	if out, err := exec.Command("ping", args...).Output(); err == nil {
+		r := parsePingOutput(string(out))
+		if r.LossRate == 0 {
+			return time.Second
+		}
+	}
+	return 0
+}
+
 // ScanPorts performs a concurrent TCP connect scan on common ports.
 func ScanPorts(host string) []PortResult {
 	type res struct {
