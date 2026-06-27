@@ -1018,11 +1018,12 @@ func (m model) viewList() string {
 			cursor = cursorStyle.Render("▶ ")
 		}
 		mark := " "
-		if m.selected[i] {
-			mark = selStyle.Render("✓")
+		isSelected := m.selected[i]
+		if isSelected {
+			mark = selStyle.Render("●")
 		}
 
-		b.WriteString(cursor + mark + m.renderRow(host, s, sw) + "\n")
+		b.WriteString(cursor + mark + m.renderRow(host, s, sw, isSelected) + "\n")
 	}
 
 	// ── bottom bar ──
@@ -1060,8 +1061,12 @@ func (m model) viewList() string {
 	return b.String()
 }
 
-func (m model) renderRow(host string, s *hostState, sw int) string {
-	hostCell := vPad(truncate(host, colHost-2), colHost)
+func (m model) renderRow(host string, s *hostState, sw int, selected bool) string {
+	hostText := truncate(host, colHost-2)
+	if selected {
+		hostText = selStyle.Render(hostText)
+	}
+	hostCell := vPad(hostText, colHost)
 
 	var statusStr string
 	switch {
@@ -1408,20 +1413,17 @@ func removeFromGroupCmd(host, group string) tea.Cmd {
 
 // ─── graph helpers ────────────────────────────────────────────────────────────
 
-// buildSparkline renders records as coloured block chars, filling left→right.
-// The most recent record ends at the rightmost populated position.
+// buildSparkline renders records as coloured block chars.
+// cells[0] (leftmost) = most recent ping; cells fill rightward as monitoring runs.
+// Reading left→right: current status on left, history toward the right.
 func buildSparkline(records []history.Record, sw int) string {
 	type cell struct{ up, hasData bool }
 	cells := make([]cell, sw)
 
 	if n := len(records); n > 0 {
-		start := n - sw
-		if start < 0 {
-			start = 0
-		}
-		sub := records[start:]
-		// Fill from left: oldest record at cells[0], newest at cells[len(sub)-1]
-		for i, r := range sub {
+		// Place newest record at the left (cells[0]), older records to the right.
+		for i := 0; i < sw && i < n; i++ {
+			r := records[n-1-i]
 			cells[i] = cell{up: r.Up, hasData: true}
 		}
 	}
