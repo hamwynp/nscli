@@ -488,11 +488,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		s.records = append(s.records, r)
 		go history.Append(msg.host, r) //nolint:errcheck
-
-		if !s.scanning {
-			s.scanning = true
-			return m, scanCmd(msg.host)
-		}
 		return m, nil
 
 	case scanMsg:
@@ -710,6 +705,12 @@ func (m model) handleListKey(msg tea.KeyMsg, prevKey string) (tea.Model, tea.Cmd
 			m.detailFocus = secNone
 			m.portsOffset = 0
 			m.detailScroll = 0
+
+			s := m.states[m.detailHost]
+			if s != nil && !s.scanning && s.lastScan.IsZero() {
+				s.scanning = true
+				return m, scanCmd(m.detailHost)
+			}
 		}
 
 	case "tab":
@@ -1267,6 +1268,11 @@ func (m model) buildPingStats(s *hostState) []string {
 	}
 }
 
+const (
+	graphHeight = 6
+	axisWidth   = 5
+)
+
 func (m model) buildUptimeGraph(s *hostState, width int) string {
 	p := m.detailPeriod
 	dur := p.Duration()
@@ -1281,9 +1287,21 @@ func (m model) buildUptimeGraph(s *hostState, width int) string {
 		return title + "\n" + dimStyle.Render("no history yet")
 	}
 
-	graph := buildTimedGraph(s.records, width, dur)
-	labels := buildTimeLabels(width, p)
-	return title + "\n" + graph + "\n" + dimStyle.Render(labels)
+	barWidth := width - axisWidth
+	if barWidth < 8 {
+		barWidth = 8
+	}
+
+	rows := buildTimedGraph(s.records, barWidth, dur, graphHeight)
+	labels := strings.Repeat(" ", axisWidth) + buildTimeLabels(barWidth, p)
+
+	var b strings.Builder
+	b.WriteString(title)
+	for _, row := range rows {
+		b.WriteString("\n" + row)
+	}
+	b.WriteString("\n" + dimStyle.Render(labels))
+	return b.String()
 }
 
 func (m model) buildPortsTable(s *hostState, portsOffset int) string {
@@ -1450,8 +1468,15 @@ func buildSparkline(records []history.Record, sw int) string {
 	return sb.String()
 }
 
-// buildTimedGraph maps records into time-bucketed bars spanning `dur`.
-func buildTimedGraph(records []history.Record, width int, dur time.Duration) string {
+// eighthBlocks gives 8 sub-row resolution steps: index 0 = empty, 8 = full block.
+var eighthBlocks = []rune{' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
+
+// buildTimedGraph time-buckets records over `dur` and renders a `height`-row
+// bar chart. Bar height per column encodes uptime % for that time bucket
+// (tall/green = mostly up, short/red = mostly down), with eighth-block
+// sub-row resolution for a smooth gradient rather than a flat on/off bar.
+// A percentage axis is printed on the left of each row.
+func buildTimedGraph(records []history.Record, width int, dur time.Duration, height int) []string {
 	now := time.Now()
 	start := now.Add(-dur)
 	bucketDur := dur / time.Duration(width)
@@ -1479,41 +1504,77 @@ func buildTimedGraph(records []history.Record, width int, dur time.Duration) str
 		}
 	}
 
-	var sb strings.Builder
-	i := 0
-	for i < width {
-		state := bucketState(buckets[i])
-		j := i + 1
-		for j < width && bucketState(buckets[j]) == state {
-			j++
+	rows := make([]string, height)
+	for row := 0; row < height; row++ {
+		var rb strings.Builder
+
+		pct := 100 * float64(height-row) / float64(height)
+		axisLabel := fmt.Sprintf("%3.0f%%", pct)
+		if row == height-1 {
+			axisLabel = "  0%"
 		}
-		run := j - i
-		switch state {
-		case 0:
-			sb.WriteString(dimStyle.Render(strings.Repeat("░", run)))
-		case 1:
-			sb.WriteString(upStyle.Render(strings.Repeat("█", run)))
-		case 2:
-			sb.WriteString(downStyle.Render(strings.Repeat("█", run)))
-		default:
-			sb.WriteString(scanStyle.Render(strings.Repeat("▒", run)))
+		rb.WriteString(dimStyle.Render(fmt.Sprintf("%*s ", axisWidth-1, axisLabel)))
+
+		for col := 0; col < width; col++ {
+			b := buckets[col]
+			if b.total == 0 {
+				if row == height-1 {
+					rb.WriteString(dimStyle.Render("·"))
+				} else {
+					rb.WriteString(" ")
+				}
+				continue
+			}
+
+			frac := float64(b.up) / float64(b.total)
+			units := frac * float64(height) * 8
+			remaining := units - float64(height-1-row)*8
+
+			var idx int
+			switch {
+			case remaining >= 8:
+				idx = 8
+			case remaining <= 0:
+				idx = 0
+			default:
+				idx = int(remaining) + 1
+			}
+
+			if idx == 0 {
+				rb.WriteString(" ")
+				continue
+			}
+			color := gradientColor(frac)
+			rb.WriteString(lipgloss.NewStyle().Foreground(color).Render(string(eighthBlocks[idx])))
 		}
-		i = j
+		rows[row] = rb.String()
 	}
-	return sb.String()
+	return rows
 }
 
-func bucketState(b struct{ up, total int }) int {
-	if b.total == 0 {
-		return 0
+// gradientColor interpolates red → yellow → green based on an uptime fraction.
+func gradientColor(frac float64) lipgloss.Color {
+	if frac < 0 {
+		frac = 0
 	}
-	if b.up == b.total {
-		return 1
+	if frac > 1 {
+		frac = 1
 	}
-	if b.up == 0 {
-		return 2
+	red := [3]int{220, 50, 47}
+	yellow := [3]int{230, 190, 40}
+	green := [3]int{60, 200, 90}
+
+	var c1, c2 [3]int
+	var t float64
+	if frac <= 0.5 {
+		c1, c2, t = red, yellow, frac/0.5
+	} else {
+		c1, c2, t = yellow, green, (frac-0.5)/0.5
 	}
-	return 3
+	r := int(float64(c1[0]) + t*float64(c2[0]-c1[0]))
+	g := int(float64(c1[1]) + t*float64(c2[1]-c1[1]))
+	bl := int(float64(c1[2]) + t*float64(c2[2]-c1[2]))
+	return lipgloss.Color(fmt.Sprintf("#%02x%02x%02x", r, g, bl))
 }
 
 // buildTimeLabels produces a width-char label line with 5 evenly spaced times.
