@@ -43,6 +43,14 @@ func statusStyle(s string) lipgloss.Style {
 	return sub
 }
 
+// siteStyle leaves the colours to what changed: a site that is blocked as ever is grey.
+func siteStyle(s model.Site) lipgloss.Style {
+	if s.Known {
+		return sub
+	}
+	return statusStyle(s.Status)
+}
+
 // statusMark differs in shape too, for eyes that don't tell the colours apart.
 func statusMark(s string) string {
 	switch s {
@@ -147,7 +155,7 @@ func stateStrip(b []model.NetBucket, w int) string {
 }
 
 // percentStrip draws values of 0 to 100, -1 meaning no data.
-func percentStrip(v []int, w int) string {
+func percentStrip(v []int, w int, known bool) string {
 	var out strings.Builder
 	spread(len(v), w, func(_, from, to int) {
 		sum, n := 0, 0
@@ -168,6 +176,8 @@ func percentStrip(v []int, w int) string {
 			out.WriteString(yellow.Render("▅"))
 		case p > 0:
 			out.WriteString(orange.Render("▃"))
+		case known:
+			out.WriteString(faint.Render("▁"))
 		default:
 			out.WriteString(red.Render("▁"))
 		}

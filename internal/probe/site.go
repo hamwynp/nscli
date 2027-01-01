@@ -38,7 +38,7 @@ func Connect(ctx context.Context, ips []netip.Addr, port int) (net.Conn, float64
 		}
 		var c net.Conn
 		t := time.Now()
-		c, err = (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String())
+		c, err = open(ctx, "tcp", netip.AddrPortFrom(ip, uint16(port)).String(), connectTimeout)
 		if err == nil {
 			return c, ms(t), nil
 		}

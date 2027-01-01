@@ -22,7 +22,8 @@ import (
 // What others publish about the country's networks: RIPEstat (routing), IODA (outages), OONI
 // (blocking seen by volunteers), Team Cymru (who owns an address). None of them needs an account.
 
-var publicClient = &http.Client{Timeout: 60 * time.Second}
+var publicClient = &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: openPlain, ForceAttemptHTTP2: true,
+	IdleConnTimeout: 90 * time.Second, TLSHandshakeTimeout: 10 * time.Second}}
 
 // Where the public records are. Tests put a server of their own here.
 var (

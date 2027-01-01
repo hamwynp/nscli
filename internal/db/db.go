@@ -238,7 +238,8 @@ func (d *DB) SetMine(host string, mine bool) error {
 // Sites returns every site without its history, by name.
 func (d *DB) Sites() ([]model.Site, error) {
 	rows, err := d.r.Query(`SELECT id, host, mine, status, layers, detail, since, checked, ips, ok, rtt, asn, owner,
-		coalesce((SELECT group_concat(name) FROM groups WHERE site=id), '') FROM sites ORDER BY host`)
+		coalesce((SELECT group_concat(name) FROM groups WHERE site=id), ''),
+		(SELECT count(*) FROM periods WHERE site=id) FROM sites ORDER BY host`)
 	if err != nil {
 		return nil, err
 	}
@@ -247,9 +248,10 @@ func (d *DB) Sites() ([]model.Site, error) {
 	for rows.Next() {
 		s := model.Site{Uptime: -1}
 		var layers, ips, groups string
-		if err := rows.Scan(&s.ID, &s.Host, &s.Mine, &s.Status, &layers, &s.Detail, &s.Since, &s.Checked, &ips, &s.OK, &s.RTT, &s.AS, &s.Owner, &groups); err != nil {
+		if err := rows.Scan(&s.ID, &s.Host, &s.Mine, &s.Status, &layers, &s.Detail, &s.Since, &s.Checked, &ips, &s.OK, &s.RTT, &s.AS, &s.Owner, &groups, &s.Changes); err != nil {
 			return nil, err
 		}
+		s.Changes = max(s.Changes-1, 0)
 		s.Layers, s.IPs, s.Groups = split(layers), split(ips), split(groups)
 		sort.Strings(s.Groups)
 		out = append(out, s)
@@ -260,7 +262,7 @@ func (d *DB) Sites() ([]model.Site, error) {
 // SparkSlots is how many hours a site's little history bar covers.
 const SparkSlots = 48
 
-// Sparks fills in the last 48 hours and the 24-hour uptime of each site.
+// Sparks fills in the last 48 hours and the 24-hour uptime of each site, and whether its state is news.
 func (d *DB) Sparks(sites []model.Site, now int64) error {
 	first := now/3600 - SparkSlots + 1
 	at := make(map[int64]int, len(sites))
@@ -268,6 +270,7 @@ func (d *DB) Sparks(sites []model.Site, now int64) error {
 	day := make([]sum, len(sites))
 	for i := range sites {
 		at[sites[i].ID] = i
+		sites[i].Settle(now)
 		sites[i].Spark = make([]int, SparkSlots)
 		for j := range sites[i].Spark {
 			sites[i].Spark[j] = -1
@@ -530,6 +533,13 @@ func (d *DB) Proto(p *model.Proto, r model.Range, now int64) error {
 	if err := d.r.QueryRow(`SELECT coalesce(min(ts), 0) FROM protos WHERE id=?1 AND ts >
 		coalesce((SELECT max(ts) FROM protos WHERE id=?1 AND ok<>?2), 0)`, p.ID, p.OK).Scan(&p.Since); err != nil {
 		return err
+	}
+	if !p.OK {
+		var worked bool
+		if err := d.r.QueryRow("SELECT EXISTS (SELECT 1 FROM protos WHERE id=? AND ok=1)", p.ID).Scan(&worked); err != nil {
+			return err
+		}
+		p.Known = !worked || now-p.Since > model.Fresh
 	}
 	const slots = 48
 	step := r.Len / slots

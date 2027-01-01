@@ -70,6 +70,9 @@ func printStatus(w io.Writer, o model.Overview) {
 	if len(bad) > 0 {
 		fmt.Fprintf(t, "Blocked\t%s\n", strings.Join(bad, ", "))
 	}
+	if o.Used > 0 {
+		fmt.Fprintf(t, "Data used\t%s in %s\n", text.Bytes(o.Used), text.Span(o.Now-o.Started))
+	}
 	t.Flush()
 }
 

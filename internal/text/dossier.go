@@ -18,6 +18,8 @@ func StateWord(s string) string {
 		return "odd"
 	case model.Bad:
 		return "bad"
+	case model.Known:
+		return "limited, as usual"
 	}
 	return "not judged yet"
 }

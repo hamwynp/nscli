@@ -33,6 +33,8 @@ history has no holes when your laptop sleeps or sits behind a VPN.
   take its traffic abroad and their shares, the routes out router by router, the distance to 17
   places, 25 clouds and services, messaging apps as volunteers see them, what 14 DNS servers answer,
   root servers and ports. Each is compared with its own usual value, so what is odd stands out.
+- **Colour for what is new**: what has been blocked all along is grey, and a change keeps its colour
+  for a week.
 - **Everything about a site**: who hosts it and where, its registration, certificates, DNS records,
   what each DNS server says about it, redirects, timings, headers, protection, the sites it loads
   parts from, the way there, other names of the domain, blocking on other providers day by day, and
@@ -75,6 +77,8 @@ history has no holes when your laptop sleeps or sits behind a VPN.
     <td align="center">A server and its limits</td>
   </tr>
 </table>
+
+**[What everything means](docs/GUIDE.md)**: every page, word, test and limit, with pictures.
 
 ## Getting started
 

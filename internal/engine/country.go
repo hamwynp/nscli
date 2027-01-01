@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -249,8 +250,9 @@ func (e *Engine) CountryView() (*model.Country, error) {
 			if it.Group != g.ID {
 				continue
 			}
+			it.Settle(now)
 			sec.Items = append(sec.Items, it)
-			if it.State != model.Good && it.Since > 0 && now-it.Since < 7*86400 {
+			if it.State != model.Good && it.Since > 0 && now-it.Since < model.Fresh {
 				c.Unusual = append(c.Unusual, it)
 			}
 		}
@@ -348,12 +350,22 @@ func (e *Engine) notice(ctx context.Context, s model.Site, r model.Report) {
 	}
 	e.fact(s, r.At, "owner", owner, "is on the network of %s now, before %s")
 	e.fact(s, r.At, "to", r.To, "sends its visitors to %s now, before to %s")
-	e.fact(s, r.At, "server", r.Server, "runs on %s now, before on %s")
+	e.fact(s, r.At, "server", software(r.Server), "runs on %s now, before on %s")
 	before := e.fact(s, r.At, "issuer", r.Issuer, "has its certificate from %s now, before from %s")
 	if before != "" && strings.Contains(r.Trust, "known issuer") {
 		e.event(model.Event{At: r.At, Kind: "about", Site: s.Host, Level: model.Important,
 			Text: s.Host + ": its certificate comes from " + r.Issuer + ", whom nobody knows. Someone may be listening in between"})
 	}
+}
+
+// one of many copies behind the same address, as "mw-web.main-66bb8f76c9-kr4fr": another one answers each time
+var copyOf = regexp.MustCompile(`-[0-9a-f]{8,10}-[a-z0-9]{5}$`)
+
+func software(s string) string {
+	if copyOf.MatchString(s) {
+		return ""
+	}
+	return s
 }
 
 // fact writes an event when a value is new, and returns the one before.

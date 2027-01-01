@@ -93,7 +93,7 @@ func FalseAnswer(ip netip.Addr) bool {
 // HTTP/1.1 on purpose: on some filtered lines an HTTP/2 connection to 1.1.1.1 goes dead after its first answer.
 var dohClient = &http.Client{
 	Timeout: 4 * time.Second,
-	Transport: &http.Transport{MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 3 * time.Second,
+	Transport: &http.Transport{DialContext: openPlain, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 3 * time.Second,
 		TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}},
 }
 

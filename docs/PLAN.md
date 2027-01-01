@@ -21,8 +21,14 @@
 - [x] Important, normal and small changes; desktop notifications for the important ones
 - [x] Old history files are taken over as they are
 
+## v1.2
+- [x] What has been blocked all along is grey; colour is for what changed in the last 7 days
+- [x] A guide with pictures to every page, word, test and limit
+- [x] How much data the measuring takes
+- [x] No events when another copy of the same web server answers
+
 ## Next
-- A webhook for changes, and a notice before a certificate or domain ends
+- A webhook for changes
 - Several daemons side by side, to compare providers or cities
 - Export a time range as CSV
 - Domestic references for more countries; only Iran has them so far

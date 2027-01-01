@@ -6,7 +6,24 @@ const (
 	Good = "good"
 	Odd  = "odd" // partly, slower or fewer than usual
 	Bad  = "bad"
+	// Known is never stored: it is what a lasting Odd or Bad is shown as. See Item.Settle.
+	Known = "known"
 )
+
+// Fresh is how long a change stays news.
+const Fresh = 7 * 86400
+
+// Settle turns trouble that has been there from the first look on, or for more than a week, into
+// Known: where Telegram is blocked for years, that is the usual state and no news. What is judged
+// against its own usual numbers stays as it is.
+func (i *Item) Settle(now int64) {
+	switch i.Group {
+	case "apps", "dns", "hosting", "names", "ports":
+		if (i.State == Odd || i.State == Bad) && (i.Since == 0 || now-i.Since > Fresh) {
+			i.State = Known
+		}
+	}
+}
 
 // Item is one thing that is watched about the country's network: a provider, a gateway, a DNS server.
 type Item struct {

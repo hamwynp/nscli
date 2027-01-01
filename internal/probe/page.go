@@ -32,7 +32,7 @@ func browserClient() *http.Client {
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 				host, port := SplitHost(addr)
 				if ip := ipOnly(host); ip != nil {
-					return (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", addr)
+					return open(ctx, "tcp", addr, connectTimeout)
 				}
 				if t := httptrace.ContextClientTrace(ctx); t != nil && t.DNSStart != nil {
 					t.DNSStart(httptrace.DNSStartInfo{Host: host})

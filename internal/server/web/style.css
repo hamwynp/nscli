@@ -52,7 +52,7 @@ main.stale { opacity: .6; }
 .st { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .st svg { width: 10px; height: 10px; flex: none; fill: var(--c); }
 .open, .online, .good { --c: var(--open); } .refused, .limited, .odd { --c: var(--refused); }
-.filtered, .national { --c: var(--filtered); } .unreachable, .offline, .bad { --c: var(--unreachable); } .none { --c: var(--sub); }
+.filtered, .national { --c: var(--filtered); } .unreachable, .offline, .bad { --c: var(--unreachable); } .none, .known { --c: var(--sub); }
 h1 .st svg { width: 18px; height: 18px; }
 
 .strip { height: 14px; border-radius: 4px; background: var(--hover); min-width: 60px; }

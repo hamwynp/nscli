@@ -298,7 +298,7 @@ func scanPorts(ctx context.Context, ip netip.Addr, extra int) []model.Port {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			c, err := (&net.Dialer{Timeout: 2500 * time.Millisecond}).DialContext(ctx, "tcp", netip.AddrPortFrom(ip, uint16(p)).String())
+			c, err := open(ctx, "tcp", netip.AddrPortFrom(ip, uint16(p)).String(), 2500*time.Millisecond)
 			if err != nil {
 				return
 			}

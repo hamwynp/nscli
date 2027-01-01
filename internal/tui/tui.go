@@ -642,7 +642,7 @@ func (a *app) landRows() []landRow {
 	for _, g := range a.land.Groups {
 		first := true
 		for _, it := range g.Items {
-			if a.odd && it.State == model.Good || q != "" && !strings.Contains(strings.ToLower(g.Name+" "+it.Name+" "+it.Note+" "+it.Detail), q) {
+			if a.odd && it.State != model.Odd && it.State != model.Bad || q != "" && !strings.Contains(strings.ToLower(g.Name+" "+it.Name+" "+it.Note+" "+it.Detail), q) {
 				continue
 			}
 			if first {

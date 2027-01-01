@@ -27,11 +27,12 @@ import (
 var webFiles embed.FS
 
 type Server struct {
-	db   *db.DB
-	eng  *engine.Engine
-	cfg  config.Config
-	demo bool
-	now  func() int64
+	db      *db.DB
+	eng     *engine.Engine
+	cfg     config.Config
+	demo    bool
+	now     func() int64
+	started int64
 
 	mu    sync.Mutex
 	cache map[string]cached // finished overviews and the sites list, for a few seconds
@@ -43,7 +44,7 @@ type cached struct {
 }
 
 func New(d *db.DB, eng *engine.Engine, cfg config.Config, demo bool) *Server {
-	return &Server{db: d, eng: eng, cfg: cfg, demo: demo, now: func() int64 { return time.Now().Unix() }, cache: map[string]cached{}}
+	return &Server{db: d, eng: eng, cfg: cfg, demo: demo, now: func() int64 { return time.Now().Unix() }, cache: map[string]cached{}, started: time.Now().Unix()}
 }
 
 // failure is an error whose text is meant for the user.
@@ -235,7 +236,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) overview(rg model.Range) (any, error) {
 	now := s.now()
 	o := model.Overview{Now: now, Version: config.Version, Country: s.eng.Country(), Operator: s.db.Meta("operator"), Address: s.db.Meta("address"),
-		Range: rg.ID, Step: rg.Step, Pulse: s.db.LastPulse(), FirstSeen: s.db.FirstPulse(), TimeIn: map[string]int64{}, Outages: []model.Period{}, Demo: s.demo}
+		Range: rg.ID, Step: rg.Step, Pulse: s.db.LastPulse(), FirstSeen: s.db.FirstPulse(), TimeIn: map[string]int64{}, Outages: []model.Period{}, Demo: s.demo, Used: probe.Used.Load(), Started: s.started}
 	var err error
 	if o.Buckets, err = s.db.NetBuckets(rg, now); err != nil {
 		return nil, err
@@ -365,6 +366,7 @@ func (s *Server) item(id string, rg model.Range) (*model.Signal, error) {
 	if it == nil {
 		return nil, failure{http.StatusNotFound, "nothing like that is watched"}
 	}
+	it.Settle(s.now())
 	g := &model.Signal{Item: *it, Range: rg.ID}
 	add := func(id, name, unit string) error {
 		ps, err := s.db.Points(id, rg, s.now())

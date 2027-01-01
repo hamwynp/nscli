@@ -281,7 +281,7 @@ func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := publicClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +376,7 @@ func dial(ctx context.Context, network, addr string) (net.Conn, error) {
 			addr = netip.AddrPortFrom(ips[0], uint16(port)).String()
 		}
 	}
-	c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	c, err := open(ctx, network, addr, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -587,7 +587,7 @@ const (
 	speedBytes   = 4_000_000
 )
 
-var speedClient = &http.Client{Timeout: 25 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+var speedClient = &http.Client{Timeout: 25 * time.Second, Transport: &http.Transport{DialContext: openPlain, DisableKeepAlives: true}}
 
 // Download measures with at most 4 MB and 15 seconds, and leaves out the time until the first byte.
 func Download(ctx context.Context, url string) (float64, error) {

@@ -67,6 +67,13 @@ type Site struct {
 	RTT      float64  `json:"rtt,omitempty"`
 	Uptime   float64  `json:"uptime"` // last 24 h, percent; -1 without data
 	Spark    []int    `json:"spark,omitempty"`
+	Changes  int      `json:"-"`               // how often the status was another one before
+	Known    bool     `json:"known,omitempty"` // it doesn't load, and that is no news
+}
+
+// Settle fills in Known: a site that was like this from the first look on, or for more than a week.
+func (s *Site) Settle(now int64) {
+	s.Known = s.Status != "" && s.Status != Open && (s.Changes == 0 || now-s.Since > Fresh)
 }
 
 // Bucket is one slice of a time range. N is how many checks fell in it.
@@ -121,6 +128,7 @@ type Proto struct {
 	Since  int64   `json:"since,omitempty"`
 	At     int64   `json:"at,omitempty"`
 	Strip  []int   `json:"strip,omitempty"` // percent per slice of the range, -1 = no data
+	Known  bool    `json:"known,omitempty"` // blocked, and that is no news
 }
 
 // Speed is one download or upload measurement.
@@ -233,6 +241,8 @@ type Overview struct {
 	Mine      []Site                    `json:"mine"`
 	FirstSeen int64                     `json:"firstSeen"` // when the history begins
 	Demo      bool                      `json:"demo,omitempty"`
+	Used      int64                     `json:"used"`    // bytes all the measuring took since the daemon started
+	Started   int64                     `json:"started"` // when that was
 }
 
 // SiteDetail is one site over a range.

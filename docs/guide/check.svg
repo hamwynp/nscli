@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 430" font-family="Inter,Segoe UI,Helvetica,Arial,sans-serif" role="img" aria-label="The four steps of a check, and the status each failure leads to">
+<rect width="1100" height="430" rx="16" fill="#181b24"/>
+<rect x="30" y="28" width="235" height="92" rx="12" fill="#242936" stroke="#8aadf4"/><text x="48" y="58" fill="#e8ebf3" font-size="18" font-weight="700">1  Name</text><text x="48" y="82" fill="#a5adcb" font-size="14">DNS: what is</text><text x="48" y="102" fill="#a5adcb" font-size="14">its address?</text>
+<path d="M269 74h16m-6-6l6 6-6 6" fill="none" stroke="#8aadf4" stroke-width="2"/>
+<rect x="30" y="134" width="4" height="60" rx="2" fill="#f5a97f"/><text x="46" y="150" fill="#f5a97f" font-size="15" font-weight="700">filtered</text>
+<text x="46" y="170" fill="#cad3f5" font-size="13.5">false address, such as</text>
+<text x="46" y="188" fill="#cad3f5" font-size="13.5">10.10.34.x</text>
+<rect x="30" y="212" width="4" height="42" rx="2" fill="#ed8796"/><text x="46" y="228" fill="#ed8796" font-size="15" font-weight="700">unreachable</text>
+<text x="46" y="248" fill="#cad3f5" font-size="13.5">no answer, or no such name</text>
+<rect x="295" y="28" width="235" height="92" rx="12" fill="#242936" stroke="#8aadf4"/><text x="313" y="58" fill="#e8ebf3" font-size="18" font-weight="700">2  Connection</text><text x="313" y="82" fill="#a5adcb" font-size="14">does the server</text><text x="313" y="102" fill="#a5adcb" font-size="14">pick up?</text>
+<path d="M534 74h16m-6-6l6 6-6 6" fill="none" stroke="#8aadf4" stroke-width="2"/>
+<rect x="295" y="134" width="4" height="42" rx="2" fill="#ed8796"/><text x="311" y="150" fill="#ed8796" font-size="15" font-weight="700">unreachable</text>
+<text x="311" y="170" fill="#cad3f5" font-size="13.5">nobody picks up</text>
+<rect x="560" y="28" width="235" height="92" rx="12" fill="#242936" stroke="#8aadf4"/><text x="578" y="58" fill="#e8ebf3" font-size="18" font-weight="700">3  Encryption</text><text x="578" y="82" fill="#a5adcb" font-size="14">the site's name is</text><text x="578" y="102" fill="#a5adcb" font-size="14">visible here</text>
+<path d="M799 74h16m-6-6l6 6-6 6" fill="none" stroke="#8aadf4" stroke-width="2"/>
+<rect x="560" y="134" width="4" height="60" rx="2" fill="#f5a97f"/><text x="576" y="150" fill="#f5a97f" font-size="15" font-weight="700">filtered</text>
+<text x="576" y="170" fill="#cad3f5" font-size="13.5">cut off, but the same server</text>
+<text x="576" y="188" fill="#cad3f5" font-size="13.5">answers to another name</text>
+<rect x="560" y="212" width="4" height="42" rx="2" fill="#ed8796"/><text x="576" y="228" fill="#ed8796" font-size="15" font-weight="700">unreachable</text>
+<text x="576" y="248" fill="#cad3f5" font-size="13.5">cut off for every name</text>
+<rect x="825" y="28" width="235" height="92" rx="12" fill="#242936" stroke="#8aadf4"/><text x="843" y="58" fill="#e8ebf3" font-size="18" font-weight="700">4  Page</text><text x="843" y="82" fill="#a5adcb" font-size="14">what comes</text><text x="843" y="102" fill="#a5adcb" font-size="14">back?</text>
+<rect x="825" y="134" width="4" height="42" rx="2" fill="#f5a97f"/><text x="841" y="150" fill="#f5a97f" font-size="15" font-weight="700">filtered</text>
+<text x="841" y="170" fill="#cad3f5" font-size="13.5">a block page</text>
+<rect x="825" y="194" width="4" height="60" rx="2" fill="#eed49f"/><text x="841" y="210" fill="#eed49f" font-size="15" font-weight="700">refused</text>
+<text x="841" y="230" fill="#cad3f5" font-size="13.5">“not for your country” (403,</text>
+<text x="841" y="248" fill="#cad3f5" font-size="13.5">451)</text>
+<rect x="825" y="272" width="4" height="42" rx="2" fill="#ed8796"/><text x="841" y="288" fill="#ed8796" font-size="15" font-weight="700">unreachable</text>
+<text x="841" y="308" fill="#cad3f5" font-size="13.5">the site has a fault (5xx)</text>
+<rect x="825" y="332" width="4" height="42" rx="2" fill="#a6da95"/><text x="841" y="348" fill="#a6da95" font-size="15" font-weight="700">open</text>
+<text x="841" y="368" fill="#cad3f5" font-size="13.5">anything else: it loads</text>
+</svg>

@@ -164,7 +164,10 @@ func (a *app) networkPage(w int) []string {
 		if !p.OK {
 			mark = red.Render("○")
 		}
-		left = append(left, " "+mark+" "+fit(p.Name, 18)+" "+percentStrip(p.Strip, stripW))
+		if p.Known {
+			mark = sub.Render("○")
+		}
+		left = append(left, " "+mark+" "+fit(p.Name, 18)+" "+percentStrip(p.Strip, stripW, p.Known))
 	}
 	right := []string{head("Sites")}
 	for _, scope := range []string{"domestic", "international"} {
@@ -271,8 +274,8 @@ func (a *app) sitesPage(w int) []string {
 		if s.Mine && a.view == sites {
 			name = accent.Render(name)
 		}
-		line := "  " + mark + fit(name, hostW-1) + " " + statusStyle(s.Status).Render(fit(statusMark(s.Status)+" "+st, 14)) +
-			fit(text.Percent(s.Uptime), 8) + fit(text.Ms(s.RTT), 10) + percentStrip(s.Spark, max(stripW, 0))
+		line := "  " + mark + fit(name, hostW-1) + " " + siteStyle(s).Render(fit(statusMark(s.Status)+" "+st, 14)) +
+			fit(text.Percent(s.Uptime), 8) + fit(text.Ms(s.RTT), 10) + percentStrip(s.Spark, max(stripW, 0), s.Known)
 		if extra := w - hostW - 4 - 32 - stripW - 3; wide && extra > 12 {
 			line += "  " + sub.Render(fit(s.Detail, extra))
 		}
@@ -344,7 +347,7 @@ func (a *app) detailPage(w int) []string {
 		name += "  " + sub.Render("your own")
 	}
 	out := []string{sides(name+"  "+sub.Render(strings.Join(s.Groups, ", ")), sub.Render(rng.Label)+" ", w)}
-	line := " " + statusStyle(s.Status).Bold(true).Render(statusMark(s.Status)+" "+orWaiting(s.Status))
+	line := " " + siteStyle(s).Bold(true).Render(statusMark(s.Status)+" "+orWaiting(s.Status))
 	if s.Since > 0 {
 		line += sub.Render("  for " + text.Span(now-s.Since))
 	}
@@ -527,6 +530,8 @@ func itemMark(state string) string {
 		return "▲"
 	case model.Bad:
 		return "○"
+	case model.Known:
+		return "◌"
 	}
 	return "·"
 }

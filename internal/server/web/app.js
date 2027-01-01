@@ -46,10 +46,10 @@ function s(tag, props, ...kids) {
 }
 const SHAPES = { open: 'M5 0a5 5 0 100 10A5 5 0 005 0', refused: 'M5 0.5L10 9.5H0z', filtered: 'M5 0l5 5-5 5-5-5z', unreachable: 'M5 0a5 5 0 100 10A5 5 0 005 0m0 2.4a2.6 2.6 0 110 5.2 2.6 2.6 0 010-5.2' }
 Object.assign(SHAPES, { online: SHAPES.open, limited: SHAPES.refused, national: SHAPES.filtered, offline: SHAPES.unreachable })
-Object.assign(SHAPES, { good: SHAPES.open, odd: SHAPES.refused, bad: SHAPES.unreachable })
-const DOING = { good: 'as usual', odd: 'odd', bad: 'bad' }
-function mark(status, word = status) {
-  return h('span', { class: 'st ' + (status || 'none') },
+Object.assign(SHAPES, { good: SHAPES.open, odd: SHAPES.refused, bad: SHAPES.unreachable, known: 'M5 0a5 5 0 100 10A5 5 0 005 0m0 1.4a3.6 3.6 0 110 7.2 3.6 3.6 0 010-7.2' })
+const DOING = { good: 'as usual', odd: 'odd', bad: 'bad', known: 'limited, as usual' }
+function mark(status, word = status, known) {
+  return h('span', { class: 'st ' + (known ? 'known' : status || 'none') },
     s('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, s('path', { d: SHAPES[status] ?? 'M3 5h4', 'fill-rule': 'evenodd', ...(SHAPES[status] ? {} : { stroke: 'currentColor' }) })), word)
 }
 const cssVar = { open: 'var(--open)', filtered: 'var(--filtered)', refused: 'var(--refused)', unreachable: 'var(--unreachable)', online: 'var(--open)', limited: 'var(--refused)', national: 'var(--filtered)', offline: 'var(--unreachable)' }
@@ -285,7 +285,7 @@ function strip(cells, { big, label } = {}) {
   return el
 }
 const shade = p => p < 0 ? '' : p >= 99 ? 'var(--open)' : p >= 80 ? 'var(--refused)' : p > 0 ? 'var(--filtered)' : 'var(--unreachable)'
-const spark = list => strip((list ?? []).map((p, i, l) => ({ color: shade(p), text: p < 0 ? 'No data' : p + '%', when: short((Math.floor(now() / 3600) - l.length + 1 + i) * 3600) })), { label: 'Last 48 hours' })
+const spark = (list, known) => strip((list ?? []).map((p, i, l) => ({ color: known && p === 0 ? 'var(--sub)' : shade(p), text: p < 0 ? 'No data' : p + '%', when: short((Math.floor(now() / 3600) - l.length + 1 + i) * 3600) })), { label: 'Last 48 hours' })
 
 // A card whose chart can be read as a table instead.
 function chartCard(id, title, side, chart, head, rows) {
@@ -327,7 +327,7 @@ function network() {
       h('div', { class: 'legend' }, STATUSES.filter(x => c[x]).map(x => h('button', { onclick: () => { S.status = x; S.group = ''; S.q = ''; go('sites') } }, mark(x, `${c[x]} ${x}`), ' ', h('span', { class: 'sub num' }, pct(c[x] / sum * 100))))))
   }
   const census = o.census.map(c => ({ t: c.at, v: c.counts.filtered ?? 0, c: c.counts }))
-  const strips = p => strip((p.strip ?? []).map((v, i, l) => ({ color: shade(v), text: v < 0 ? 'No data' : v === 100 ? 'Works' : v === 0 ? 'Blocked' : `Works ${v}% of the time`, when: short(o.now - len + len * i / l.length) })), { label: p.name })
+  const strips = p => strip((p.strip ?? []).map((v, i, l) => ({ color: p.known && v === 0 ? 'var(--sub)' : shade(v), text: v < 0 ? 'No data' : v === 100 ? 'Works' : v === 0 ? 'Blocked' : `Works ${v}% of the time`, when: short(o.now - len + len * i / l.length) })), { label: p.name })
   return [
     h('div', { class: 'bar' }, h('div', {}, h('h1', {}, mark(o.pulse.state, STATES[o.pulse.state] ?? o.pulse.state)),
       h('div', { class: 'sub' }, [`for ${span(o.now - o.since)}`, o.operator, o.address].filter(Boolean).join('  ·  '))), h('span', { class: 'grow' }), ranges()),
@@ -340,7 +340,7 @@ function network() {
     h('div', { class: 'two' },
       h('div', { class: 'stack' }, h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Protocols')),
         table(['', 'Now', 'Since', RANGES.find(r => r[0] === o.range)[1]], (o.protos ?? []).map(p => [
-          h('span', { title: p.use }, p.name), h('span', { title: p.detail ?? '' }, mark(p.ok ? 'open' : 'unreachable', p.ok ? 'works' : 'blocked')), h('span', { class: 'sub' }, span(o.now - p.since)), strips(p)]))),
+          h('span', { title: p.use }, p.name), h('span', { title: p.detail ?? '' }, mark(p.ok ? 'open' : 'unreachable', p.ok ? 'works' : 'blocked', p.known)), h('span', { class: 'sub' }, span(o.now - p.since)), strips(p)]))),
       h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Interruptions')), o.outages.length === 0 ? h('div', { class: 'sub' }, 'None') :
       h('div', { class: 'scroll' }, table(['State', 'From', 'To', 'Length'], o.outages.map(p => [mark(p.status, STATES[p.status]), short(p.start), p.end ? short(p.end) : 'now', span((p.end || o.now) - p.start)]))))),
       h('div', { class: 'stack' },
@@ -376,7 +376,7 @@ function siteRows() {
     ...list.map((x, i) => h('div', { class: 'site' + (i === S.cur ? ' cur' : ''), onclick: e => { if (e.target.type !== 'checkbox') go('site/' + x.host) } },
       h('span', { class: 'pick' }, h('input', { type: 'checkbox', 'aria-label': 'Select ' + x.host, checked: S.picked.has(x.host), onchange: e => { e.target.checked ? S.picked.add(x.host) : S.picked.delete(x.host); tools() } })),
       h('a', { class: x.mine && S.view === 'sites' ? 'mine' : '', href: '#site/' + x.host, style: 'text-decoration:none;color:inherit' }, x.host),
-      mark(x.status, S.busy.get(x.host) ?? (x.status || 'waiting')), h('span', { class: 'num right up' }, pct(x.uptime)), h('span', { class: 'num right ms' }, ms(x.rtt)), spark(x.spark), h('span', { class: 'sub detail', title: x.detail }, x.detail)))]
+      mark(x.status, S.busy.get(x.host) ?? (x.status || 'waiting'), x.known), h('span', { class: 'num right up' }, pct(x.uptime)), h('span', { class: 'num right ms' }, ms(x.rtt)), spark(x.spark, x.known), h('span', { class: 'sub detail', title: x.detail }, x.detail)))]
 }
 
 function pick(name, value, options, set) {
@@ -440,7 +440,7 @@ function siteView() {
   const up = d.buckets.map(b => ({ t: b.t, v: b.n ? b.up : null, n: b.n })), rtt = d.buckets.map(b => ({ t: b.t, v: b.rtt > 0 ? b.rtt : null, max: b.max }))
   const past = [l, ...d.past ?? []].filter(Boolean)
   return [
-    h('div', { class: 'bar' }, h('div', {}, h('h1', {}, x.host), h('div', { class: 'bar' }, mark(x.status, x.status || 'waiting'), h('span', { class: 'sub' }, [x.since && 'for ' + span(now() - x.since), x.detail, x.owner, x.groups?.join(', ')].filter(Boolean).join('  ·  ')))), h('span', { class: 'grow' }), ranges()),
+    h('div', { class: 'bar' }, h('div', {}, h('h1', {}, x.host), h('div', { class: 'bar' }, mark(x.status, x.status || 'waiting', x.known), h('span', { class: 'sub' }, [x.since && 'for ' + span(now() - x.since), x.detail, x.owner, x.groups?.join(', ')].filter(Boolean).join('  ·  ')))), h('span', { class: 'grow' }), ranges()),
     h('div', { class: 'bar' }, h('button', { class: 'main', disabled: !!busy, onclick: () => check(x.host) }, busy === 'checking' ? 'Checking…' : 'Check now'),
       h('button', { disabled: !!busy, onclick: () => measure(x.host) }, busy === 'measuring' ? 'Measuring…' : 'Measure limits'),
       h('button', { disabled: !!busy || d.looking, onclick: () => look(x.host) }, busy === 'looking' || d.looking ? 'Looking…' : 'Find out everything again'),
@@ -511,16 +511,17 @@ function thing(it) {
     h('span', { class: 'what' }, it.name, h('span', { class: 'sub small' }, it.detail || it.note || '')),
     trend(it.line, it.state), h('span', { class: 'num right' }, amount(it.value, it.unit)))
 }
+const news = it => it.state === 'odd' || it.state === 'bad'
 function countryView() {
   const c = S.land
   if (!c) return [h('div', { class: 'empty' }, '…')]
   if (!c.groups.length) return [h('div', { class: 'empty' }, 'Nothing measured yet')]
   const all = c.groups.flatMap(g => g.items), q = S.q.toLowerCase()
-  const fits = (g, it) => (!S.odd || it.state !== 'good') && (!q || `${g.name} ${it.name} ${it.note} ${it.detail}`.toLowerCase().includes(q))
+  const fits = (g, it) => (!S.odd || news(it)) && (!q || `${g.name} ${it.name} ${it.note} ${it.detail}`.toLowerCase().includes(q))
   const groups = c.groups.map(g => ({ ...g, all: g.items, items: g.items.filter(it => fits(g, it)) })).filter(g => g.items.length)
   return [
     h('div', { class: 'bar' }, h('input', { id: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: S.q, onchange: e => { S.q = e.target.value; draw() } }),
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[false, `All ${all.length}`], [true, `Not as usual ${all.filter(x => x.state !== 'good').length}`]].map(([v, n]) =>
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[false, `All ${all.length}`], [true, `Not as usual ${all.filter(news).length}`]].map(([v, n]) =>
         h('button', { 'aria-pressed': String(S.odd === v), onclick: () => { S.odd = v; draw() } }, n)))),
     !q && !S.odd && c.unusual.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('New this week')),
       h('div', {}, c.unusual.map(it => h('a', { class: 'thing news', href: '#item/' + it.id }, mark(it.state, ''), h('span', { class: 'what' }, it.name, h('span', { class: 'sub small' }, GROUPS[it.group])),
