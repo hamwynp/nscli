@@ -166,7 +166,10 @@ var connectCmd = &cobra.Command{
 	},
 }
 
-var panelPrint bool
+var (
+	panelPrint bool
+	panelIdle  time.Duration
+)
 
 // The panel's door on this computer: the page through the daemon's connection, so no password is
 // needed. A random key in the address keeps other programs and websites out.
@@ -198,9 +201,18 @@ var panelCmd = &cobra.Command{
 			}
 		}
 		fmt.Fprintln(os.Stderr, "Ctrl+C closes it.")
-		srv := &http.Server{Handler: door(here, key, c.Transport()), ReadHeaderTimeout: 10 * time.Second}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		h := door(here, key, c.Transport())
+		if panelIdle > 0 {
+			bored := time.AfterFunc(panelIdle, stop)
+			inner := h
+			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				bored.Reset(panelIdle)
+				inner.ServeHTTP(w, r)
+			})
+		}
+		srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
 		go func() { <-ctx.Done(); srv.Close() }()
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			return err
@@ -320,6 +332,7 @@ WantedBy=default.target
 func init() {
 	connectCmd.Flags().StringVar(&connectBin, "bin", "", "where nscli is over there (default "+client.DefaultRemoteBin+")")
 	panelCmd.Flags().BoolVar(&panelPrint, "print", false, "only print the address")
+	panelCmd.Flags().DurationVar(&panelIdle, "idle", 0, "close it after this long without a visit, like 2h")
 	sub := func(use, short string, f func() error) {
 		serviceCmd.AddCommand(&cobra.Command{Use: use, Short: short, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error { return f() }})
 	}

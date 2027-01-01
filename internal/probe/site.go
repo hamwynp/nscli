@@ -159,6 +159,14 @@ func CheckSite(ctx context.Context, target string, known []netip.Addr) model.Rep
 				return done(model.Filtered, "DNS gives a false address")
 			}
 			if NotFound(sysErr) || errors.Is(secErr, errNoName) {
+				// gov.cn and the like only exist with www in front
+				if www := "www." + host; port == 0 && !strings.HasPrefix(host, "www.") {
+					if found, err := SystemLookup(ctx, www); err == nil && len(found) > 0 {
+						w := CheckSite(ctx, www, known)
+						w.Host, w.Detail = target, w.Detail+", as "+www
+						return w
+					}
+				}
 				return done(model.Unreachable, "the name has no address")
 			}
 			return done(model.Unreachable, "DNS doesn't answer")
