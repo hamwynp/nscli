@@ -191,3 +191,29 @@ func TestSpan(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultSites(t *testing.T) {
+	r := newRig(t)
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := r.DB.Sites()
+	if len(first) < 100 || r.DB.Meta("defaults") != "country" {
+		t.Error(len(first), r.DB.Meta("defaults"))
+	}
+	_, _ = r.DB.RemoveSite("google.com")
+	if err := r.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := r.DB.Sites(); len(again) != len(first)-1 {
+		t.Error("a removed site came back")
+	}
+	used := newRig(t)
+	_, _ = used.DB.AddSites([]string{"a.com"}, "", false)
+	if err := used.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := used.DB.Sites(); len(l) != 1 {
+		t.Error("someone with a list of their own doesn't need ours")
+	}
+}

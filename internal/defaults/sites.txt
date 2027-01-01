@@ -1,0 +1,97 @@
+# The sites a new daemon starts with, and `nscli add --default` adds. One group per heading.
+# A heading with a country code in front is only for that country, as its own sites.
+
+[search]
+google.com bing.com duckduckgo.com search.brave.com yahoo.com yandex.com maps.google.com translate.google.com
+
+[social]
+youtube.com instagram.com facebook.com x.com twitter.com tiktok.com reddit.com linkedin.com pinterest.com
+threads.net bsky.app mastodon.social tumblr.com snapchat.com vk.com medium.com quora.com
+
+[messaging]
+telegram.org t.me web.telegram.org whatsapp.com web.whatsapp.com signal.org discord.com gateway.discord.gg slack.com
+messenger.com viber.com skype.com line.me matrix.org element.io zoom.us meet.google.com teams.microsoft.com
+
+[mail]
+gmail.com mail.google.com outlook.com mail.yahoo.com proton.me tutanota.com fastmail.com icloud.com
+smtp.gmail.com:587 imap.gmail.com:993 smtp.office365.com:587
+
+[ai]
+chatgpt.com openai.com api.openai.com claude.ai anthropic.com api.anthropic.com gemini.google.com
+copilot.microsoft.com perplexity.ai deepseek.com chat.mistral.ai huggingface.co midjourney.com grok.com
+
+[dev]
+github.com github.com:22 raw.githubusercontent.com objects.githubusercontent.com ghcr.io gitlab.com bitbucket.org
+codeberg.org stackoverflow.com npmjs.com registry.npmjs.org pypi.org files.pythonhosted.org crates.io static.crates.io
+go.dev proxy.golang.org hub.docker.com registry-1.docker.io quay.io repo.maven.apache.org rubygems.org packagist.org
+developer.android.com dl.google.com kernel.org rust-lang.org python.org nodejs.org developer.mozilla.org
+visualstudio.com marketplace.visualstudio.com jetbrains.com vercel.com netlify.com
+
+[cloud]
+cloudflare.com aws.amazon.com s3.amazonaws.com console.cloud.google.com azure.microsoft.com digitalocean.com hetzner.com
+ovhcloud.com linode.com vultr.com oracle.com fastly.com akamai.com cdn.jsdelivr.net unpkg.com cdnjs.cloudflare.com
+fonts.googleapis.com fonts.gstatic.com ajax.googleapis.com letsencrypt.org acme-v02.api.letsencrypt.org
+
+[updates]
+play.google.com apps.apple.com apple.com microsoft.com update.microsoft.com archlinux.org aur.archlinux.org
+geo.mirror.pkgbuild.com debian.org deb.debian.org ubuntu.com archive.ubuntu.com fedoraproject.org alpinelinux.org
+flathub.org f-droid.org mozilla.org addons.mozilla.org
+
+[news]
+bbc.com bbc.co.uk cnn.com reuters.com apnews.com nytimes.com theguardian.com washingtonpost.com aljazeera.com dw.com
+france24.com euronews.com bloomberg.com voanews.com rferl.org radiofarda.com iranintl.com
+independentpersian.com
+
+[knowledge]
+wikipedia.org fa.wikipedia.org en.wikipedia.org wikimedia.org archive.org scholar.google.com arxiv.org
+sciencedirect.com springer.com ieee.org nature.com researchgate.net coursera.org edx.org khanacademy.org udemy.com
+duolingo.com openstreetmap.org
+
+[video & music]
+netflix.com twitch.tv vimeo.com dailymotion.com primevideo.com disneyplus.com hulu.com crunchyroll.com imdb.com
+spotify.com open.spotify.com soundcloud.com music.apple.com deezer.com bandcamp.com radiojavan.com
+
+[games]
+store.steampowered.com steamcommunity.com epicgames.com playstation.com xbox.com nintendo.com ea.com ubisoft.com
+blizzard.com riotgames.com roblox.com minecraft.net gog.com chess.com lichess.org
+
+[work & files]
+notion.so figma.com canva.com trello.com atlassian.com miro.com airtable.com drive.google.com docs.google.com
+dropbox.com onedrive.live.com mega.nz wetransfer.com office.com adobe.com overleaf.com
+
+[money]
+paypal.com stripe.com visa.com mastercard.com wise.com binance.com coinbase.com kraken.com tradingview.com
+amazon.com ebay.com aliexpress.com
+
+[privacy]
+torproject.org bridges.torproject.org psiphon.ca getlantern.org getoutline.org protonvpn.com mullvad.net nordvpn.com
+expressvpn.com windscribe.com wireguard.com openvpn.net tailscale.com one.one.one.one ooni.org explorer.ooni.org
+eff.org accessnow.org netblocks.org
+
+[measuring]
+speedtest.net fast.com speed.cloudflare.com radar.cloudflare.com ipinfo.io ifconfig.me bgp.tools stat.ripe.net ntp.org
+
+[IR Iran]
+# news
+irna.ir isna.ir mehrnews.com tasnimnews.com farsnews.ir khabaronline.ir tabnak.ir asriran.com entekhab.ir ilna.ir
+yjc.ir iribnews.ir fararu.com hamshahrionline.ir donya-e-eqtesad.com zoomit.ir digiato.com
+# the state
+iran.ir dolat.ir president.ir leader.ir majlis.ir my.gov.ir mfa.ir moi.ir ict.gov.ir cra.ir behdasht.gov.ir
+adliran.ir ssaa.ir tamin.ir sajam.ir epolice.ir cbi.ir tax.gov.ir
+# banks and paying
+bmi.ir bankmellat.ir bsi.ir banksepah.ir bpi.ir tejaratbank.ir refah-bank.ir postbank.ir bki.ir enbank.ir
+parsian-bank.ir sb24.ir shaparak.ir shetab.ir zarinpal.com idpay.ir asanpardakht.ir nobitex.ir wallex.ir tsetmc.com
+# shops, rides and services
+digikala.com divar.ir sheypoor.com torob.com emalls.ir technolife.com basalam.com okala.com snapp.ir tapsi.ir
+snappfood.ir bama.ir alibaba.ir mrbilit.com jabama.com flytoday.ir neshan.org balad.ir jobinja.ir jobvision.ir
+cafebazaar.ir myket.ir ponisha.ir
+# messengers and social
+eitaa.com web.eitaa.com ble.ir web.bale.ai rubika.ir splus.ir igap.net gap.im virasty.com
+# video, music and sport
+aparat.com filimo.com namava.ir telewebion.com upera.tv filmnet.ir varzesh3.com
+# providers and hosting
+tci.ir mci.ir irancell.ir rightel.ir shatel.ir asiatech.ir parsonline.com mobinnet.ir hiweb.ir pishgaman.net
+arvancloud.ir iranserver.com parspack.com liara.ir hamravesh.com nic.ir irnic.ir
+# learning
+ut.ac.ir sharif.edu aut.ac.ir iust.ac.ir sbu.ac.ir modares.ac.ir um.ac.ir iut.ac.ir pnu.ac.ir iau.ir irandoc.ac.ir
+sanjesh.org medu.ir shad.ir maktabkhooneh.org faradars.org quera.org virgool.io

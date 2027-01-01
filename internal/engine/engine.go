@@ -16,6 +16,7 @@ import (
 
 	"github.com/hamwynp/nscli/internal/config"
 	"github.com/hamwynp/nscli/internal/db"
+	"github.com/hamwynp/nscli/internal/defaults"
 	"github.com/hamwynp/nscli/internal/model"
 	"github.com/hamwynp/nscli/internal/probe"
 )
@@ -165,6 +166,32 @@ func save(what string, err error) {
 	}
 }
 
+// Start gives a daemon that has never had a site the default ones. Those of its own country follow
+// once it knows where it is.
+func (e *Engine) Start() error {
+	if e.DB.Meta("defaults") != "" {
+		return nil
+	}
+	list, err := e.DB.Sites()
+	if err != nil {
+		return err
+	}
+	if len(list) > 0 {
+		return e.DB.SetMeta("defaults", "done")
+	}
+	e.addDefaults(func(g defaults.Group) bool { return g.Country == "" })
+	return e.DB.SetMeta("defaults", "country")
+}
+
+func (e *Engine) addDefaults(want func(defaults.Group) bool) {
+	for _, g := range defaults.Groups() {
+		if want(g) {
+			_, err := e.DB.AddSites(g.Hosts, g.Name, false)
+			save("default sites", err)
+		}
+	}
+}
+
 // ---------- where this is ----------
 
 func (e *Engine) whereAmI(ctx context.Context) {
@@ -176,6 +203,10 @@ func (e *Engine) whereAmI(ctx context.Context) {
 	e.country = country
 	e.mu.Unlock()
 	save("country", e.DB.SetMeta("country", country))
+	if e.DB.Meta("defaults") == "country" {
+		e.addDefaults(func(g defaults.Group) bool { return g.Country == country })
+		save("defaults", e.DB.SetMeta("defaults", "done"))
+	}
 	before := e.DB.Meta("address")
 	if before == address && e.DB.Meta("operator") != "" {
 		return

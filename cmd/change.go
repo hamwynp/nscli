@@ -9,18 +9,28 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/hamwynp/nscli/internal/client"
+	"github.com/hamwynp/nscli/internal/defaults"
 )
 
 var (
 	addGroup string
 	addMine  bool
+	addStock bool
 )
 
 var addCmd = &cobra.Command{
 	Use:   "add <host>...",
 	Short: "Watch more sites or servers (- reads them from a file or pipe)",
-	Args:  cobra.MinimumNArgs(1),
+	Args: func(c *cobra.Command, args []string) error {
+		if addStock {
+			return cobra.NoArgs(c, args)
+		}
+		return cobra.MinimumNArgs(1)(c, args)
+	},
 	RunE: func(_ *cobra.Command, args []string) error {
+		if addStock {
+			return with(addDefaults)
+		}
 		if len(args) == 1 && args[0] == "-" {
 			args = nil
 			sc := bufio.NewScanner(os.Stdin)
@@ -39,6 +49,23 @@ var addCmd = &cobra.Command{
 			return nil
 		})
 	},
+}
+
+func addDefaults(c *client.Client) error {
+	o, err := c.Overview("hour")
+	if err != nil {
+		return err
+	}
+	added, all := 0, 0
+	for _, g := range defaults.For(o.Country) {
+		n, err := c.Add(g.Hosts, g.Name, false)
+		if err != nil {
+			return err
+		}
+		added, all = added+n, all+len(g.Hosts)
+	}
+	fmt.Printf("%d added, %d already there\n", added, all-added)
+	return nil
 }
 
 var removeCmd = &cobra.Command{
@@ -80,6 +107,7 @@ var groupCmd = &cobra.Command{Use: "group", Short: "Sort sites into groups"}
 func init() {
 	addCmd.Flags().StringVarP(&addGroup, "group", "g", "", "put them in this group")
 	addCmd.Flags().BoolVar(&addMine, "mine", false, "they are your own servers")
+	addCmd.Flags().BoolVar(&addStock, "default", false, "the sites a new daemon starts with")
 	mineCmd.Flags().BoolVar(&mineOff, "off", false, "no longer")
 	groupCmd.AddCommand(
 		&cobra.Command{Use: "add <host> <group>", Short: "Put a site in a group", Args: cobra.ExactArgs(2),

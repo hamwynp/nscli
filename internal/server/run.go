@@ -76,6 +76,13 @@ func Embedded(demoData bool) (h http.Handler, stop func(), err error) {
 		return nil, nil, err
 	}
 	e := engine.New(d, cfg)
+	if !demoData {
+		if err := e.Start(); err != nil {
+			cancel()
+			d.Close()
+			return nil, nil, err
+		}
+	}
 	if demoData {
 		close(done)
 	} else {
@@ -136,6 +143,9 @@ func Serve(ctx context.Context) error {
 		return err
 	}
 	eng := engine.New(d, cfg)
+	if err := eng.Start(); err != nil {
+		return err
+	}
 	s := New(d, eng, cfg, false)
 
 	ctx, cancel := context.WithCancel(ctx)

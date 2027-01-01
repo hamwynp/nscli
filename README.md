@@ -30,6 +30,8 @@ history has no holes when your laptop sleeps or sits behind a VPN.
   (STUN), NTP, ping and IPv6, each with its own history.
 - **Sites, and why they fail**: false DNS answers, connections cut when they name the site, block
   pages, sites that refuse your country, or plain faults. A change counts after it was seen twice.
+- **A list to start with**: about 400 sites in groups (social, messaging, AI, dev, news and so on),
+  and a country's own sites for Iran. `nscli add --default` adds them to a list you already have.
 - **Limits of your servers and domains**: requests per second, connections at once, largest upload,
   header and packet, fastest ping, open ports, TLS versions, and when the certificate and the domain
   run out. You hear about it when one of them changes.
