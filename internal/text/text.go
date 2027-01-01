@@ -223,3 +223,19 @@ func Limits(l model.Limits, now int64) []Group {
 	}
 	return groups
 }
+
+// Counts is "31 Akamai, 13 Amazon and 2 more"; "all Akamai" when there is nothing else.
+func Counts(l []model.Count, most int) string {
+	if len(l) == 1 {
+		return "all: " + l[0].Name
+	}
+	var out []string
+	for i, c := range l {
+		if i == most {
+			out = append(out, fmt.Sprintf("%d others", len(l)-most))
+			break
+		}
+		out = append(out, fmt.Sprintf("%d %s", c.N, c.Name))
+	}
+	return strings.Join(out, ", ")
+}

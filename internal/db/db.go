@@ -718,10 +718,10 @@ next:
 					continue
 				}
 				if o.Hosts == nil {
-					o.Hosts = []string{subject(*o)}
+					o.Hosts, o.Parts = []string{subject(*o)}, []model.Part{part(*o)}
 				}
 				if !slices.Contains(o.Hosts, subject(e)) {
-					o.Hosts = append(o.Hosts, subject(e))
+					o.Hosts, o.Parts = append(o.Hosts, subject(e)), append(o.Parts, part(e))
 				}
 				if e.Kind == "site" {
 					o.Site = ""
@@ -748,6 +748,11 @@ func section(e model.Event) string {
 	}
 	s, _, _ := strings.Cut(e.Site, ".")
 	return s
+}
+
+func part(e model.Event) model.Part {
+	_, why, _ := strings.Cut(e.Text, ": ")
+	return model.Part{Site: e.Site, Name: subject(e), At: e.At, Detail: why}
 }
 
 // subject is what an event is about, in words.

@@ -2,6 +2,8 @@
 // Times are Unix seconds everywhere.
 package model
 
+import "slices"
+
 // What a site looks like from where the daemon runs.
 const (
 	Open        = "open"        // it loads
@@ -157,6 +159,45 @@ type Event struct {
 	Text  string `json:"text"`
 	// Hosts is set when many sites changed the same way at once.
 	Hosts []string `json:"hosts,omitempty"`
+	// Parts are those changes one by one, the newest first.
+	Parts []Part `json:"parts,omitempty"`
+	// Networks and Reasons count what the parts have in common, the most frequent first.
+	Networks []Count `json:"networks,omitempty"`
+	Reasons  []Count `json:"reasons,omitempty"`
+}
+
+// Part is one of many changes that were joined into an event.
+type Part struct {
+	Site   string `json:"site"` // or the id of a thing in the Country view
+	Name   string `json:"name"`
+	At     int64  `json:"at"`
+	Detail string `json:"detail,omitempty"`
+	Owner  string `json:"owner,omitempty"` // whose network it is on
+	Now    string `json:"now,omitempty"`   // its status by now
+}
+
+// Count is how often something occurs.
+type Count struct {
+	Name string `json:"name"`
+	N    int    `json:"n"`
+}
+
+// Tally counts what name returns for each part, the most frequent first. Empty names are left out.
+func Tally(parts []Part, name func(Part) string) []Count {
+	var out []Count
+	for _, p := range parts {
+		n := name(p)
+		if n == "" {
+			continue
+		}
+		if i := slices.IndexFunc(out, func(c Count) bool { return c.Name == n }); i >= 0 {
+			out[i].N++
+		} else {
+			out = append(out, Count{n, 1})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Count) int { return b.N - a.N })
+	return out
 }
 
 // Port is an open TCP port.

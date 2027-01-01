@@ -554,6 +554,17 @@ function itemView() {
 const toneOf = e => ({ works: 'open', blocked: 'filtered' })[e.to] ?? (SHAPES[e.to] ? e.to : '')
 // where an event leads; one about many things at once leads to all of them
 const target = e => !e.site ? '' : e.kind !== 'country' ? 'site/' + e.site : e.site.endsWith('.') ? 'country' : 'item/' + e.site
+const counted = l => !l?.length ? '' : l.length === 1 ? 'all: ' + l[0].name : l.slice(0, 3).map(c => `${c.n} ${c.name}`).join(', ') + (l.length > 3 ? `, ${l.length - 3} others` : '')
+// the changes that were joined into one, what they have in common and each of them
+const unfolded = new Set()
+function parts(e) {
+  const key = [e.kind, e.from, e.to, e.parts.at(-1).at].join()
+  return h('details', { open: unfolded.has(key), onclick: x => x.stopPropagation(), ontoggle: x => x.target.open ? unfolded.add(key) : unfolded.delete(key) },
+    h('summary', {}, counted(e.networks) || `${e.parts.length} of them`),
+    e.reasons?.length > 0 && h('div', { class: 'sub', style: 'padding:6px 0' }, counted(e.reasons)),
+    table(['When', e.kind === 'country' ? 'What' : 'Site', 'Why', 'Network', 'Now'], e.parts.map(p => [clock(p.at), h('a', { href: '#' + (e.kind === 'country' ? 'item/' : 'site/') + p.site }, p.name),
+      h('span', { class: 'sub' }, p.detail ?? ''), p.owner ?? '', p.now ? mark(p.now, DOING[p.now] ?? p.now) : ''])))
+}
 function eventsView() {
   const out = [h('div', { class: 'bar' },
     h('input', { id: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: S.q, onchange: e => { S.q = e.target.value; load() } }),
@@ -569,7 +580,7 @@ function eventsView() {
     }
     const to = toneOf(e), link = target(e)
     rows.append(h('div', { class: 'event' + (link ? ' link' : '') + (i === S.cur ? ' cur' : ''), onclick: () => link && go(link) },
-      h('span', { class: 'sub num' }, clock(e.at)), h('div', {}, h('span', { class: 'st', style: 'white-space:normal' }, mark(to, ''), e.text), e.hosts && h('details', { onclick: x => x.stopPropagation() }, h('summary', {}, e.kind === 'country' ? 'Which' : 'Sites'), e.hosts.join(', ')))))
+      h('span', { class: 'sub num' }, clock(e.at)), h('div', {}, h('span', { class: 'st', style: 'white-space:normal' }, mark(to, ''), e.text), e.parts && parts(e))))
   })
   if (S.next) out.push(h('button', { onclick: async () => {
     try { const d = await api('events?' + new URLSearchParams({ kind: S.kind, q: S.q, level: eventLevel(), before: S.next })); S.events.push(...d.events); S.next = d.next ?? 0; draw() } catch (e) { toast(e.message, true) }
@@ -605,7 +616,7 @@ function confirmRemove(hosts) {
 }
 const KEYS = [
   ['Everywhere', [['1 … 5', 'Network, country, sites, servers, events'], ['d / D', 'Longer, shorter time range'], ['r', 'Refresh, or check the open site'], ['t', 'Dark, light, or as the system'], ['Ctrl+/', 'This card']]],
-  ['Lists', [['j / k', 'Down, up'], ['gg / G', 'Top, bottom'], ['Enter', 'Open'], ['/', 'Search'], ['Space', 'Select'], ['a', 'Add']]],
+  ['Lists', [['j / k', 'Down, up'], ['gg / G', 'Top, bottom'], ['Enter', 'Open, or unfold'], ['/', 'Search'], ['Space', 'Select'], ['a', 'Add']]],
   ['One site', [['Esc', 'Back'], ['I', 'Find out everything again'], ['L', 'Measure the limits']]],
   ['Charts', [['← / →', 'Read the values']]],
 ]
@@ -696,7 +707,7 @@ addEventListener('keydown', e => {
   }
   if (list && e.key === 'Enter' && !e.target.matches('button, a, summary')) {
     if (S.view === 'country') { const x = document.querySelector('.thing.cur')?.getAttribute('href'); if (x) go(x.slice(1)) }
-    else if (S.view === 'events') { const x = S.events[S.cur], to = x && target(x); if (to) go(to) }
+    else if (S.view === 'events') { const x = S.events[S.cur], to = x && target(x), d = document.querySelectorAll('.event')[S.cur]?.querySelector('details'); if (d) d.open = !d.open; else if (to) go(to) }
     else if (site()) go('site/' + site())
     return
   }

@@ -417,5 +417,34 @@ func (s *Server) events(r *http.Request) (*EventPage, error) {
 		p.Last = list[0].ID
 	}
 	p.Events = slices.DeleteFunc(db.Fold(list), func(e model.Event) bool { return e.Level < level })
-	return p, nil
+	return p, s.explain(p.Events)
+}
+
+// explain adds to joined events whose networks the sites are on and how they are doing by now.
+func (s *Server) explain(list []model.Event) error {
+	if !slices.ContainsFunc(list, func(e model.Event) bool { return len(e.Parts) > 0 }) {
+		return nil
+	}
+	sites, err := s.db.Sites()
+	if err != nil {
+		return err
+	}
+	by := make(map[string]model.Site, len(sites))
+	for _, x := range sites {
+		by[x.Host] = x
+	}
+	for i := range list {
+		e := &list[i]
+		for j := range e.Parts {
+			p := &e.Parts[j]
+			if e.Kind == "site" {
+				p.Owner, p.Now = by[p.Site].Owner, by[p.Site].Status
+			} else if it, err := s.db.Item(p.Site); err == nil && it != nil {
+				p.Now = it.State
+			}
+		}
+		e.Networks = model.Tally(e.Parts, func(p model.Part) string { return p.Owner })
+		e.Reasons = model.Tally(e.Parts, func(p model.Part) string { return p.Detail })
+	}
+	return nil
 }

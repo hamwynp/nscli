@@ -228,8 +228,12 @@ with load run **only on your own servers**.
 2. **Kind** of change.
 3. **Importance**. Notifications (`nscli watch on`) are for important ones only.
 4. **Day**, in both calendars.
-5. **The change**. Click it to open the site or thing. Several sites that changed together are one
-   line.
+5. **The change**. Click it, or press Enter, to open the site or thing.
+
+Sites that changed the same way within 15 minutes are one line, which unfolds to all of them: when,
+why, on whose network, and how each is doing by now. The networks are counted on the line itself. "16
+Akamai, 9 Amazon" means that two networks went away, and not 25 sites on their own. In the terminal
+it is Enter in `nstui`, and `nscli events --full`.
 
 | Importance | |
 |---|---|

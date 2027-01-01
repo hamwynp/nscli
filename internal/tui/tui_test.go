@@ -135,7 +135,21 @@ func TestEvents(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
 	press("5")
-	want(t, a, "2 sites went from open to refused: adobe.com, docker.com", "Only the national network works")
+	want(t, a, "2 sites went from open to refused ▸", "Only the national network works")
+	n := a.length()
+	for a.eventRows()[a.cursor[events]].e.Parts == nil {
+		press("j")
+	}
+	press("enter")
+	want(t, a, "adobe.com", "docker.com", "▾")
+	if a.length() != n+2 {
+		t.Error("unfolded to", a.length(), "from", n)
+	}
+	press("j", "esc")
+	if a.length() != n || a.eventRows()[a.cursor[events]].e.Parts == nil {
+		t.Error("esc should fold it and stay on it")
+	}
+	press("g", "g")
 	press("f")
 	want(t, a, "net only")
 	press("f", "f", "f", "f", "f", "f", "f", "f", "/", "q", "u", "i", "c", "enter")

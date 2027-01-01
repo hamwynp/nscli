@@ -186,6 +186,9 @@ func TestFold(t *testing.T) {
 	if len(got) != 4 || len(got[0].Hosts) != 3 || got[0].Site != "" || got[1].Site != "x" || got[3].Site != "d" {
 		t.Errorf("%+v", got)
 	}
+	if p := got[0].Parts; len(p) != 3 || p[0].Site != "a" || p[2].At != 970 || got[1].Parts != nil {
+		t.Errorf("parts: %+v", p)
+	}
 }
 
 func TestEventsPaging(t *testing.T) {

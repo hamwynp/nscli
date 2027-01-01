@@ -100,6 +100,7 @@ td { padding: 5px 12px 5px 0; border-top: 1px solid var(--line); vertical-align:
 .site .mine { color: var(--accent); }
 .event { display: grid; grid-template-columns: 56px 1fr; gap: 12px; padding: 8px 14px; border-top: 1px solid var(--line); }
 .event.link { cursor: pointer; }
+.event details a { color: var(--accent); }
 .event details { margin-top: 2px; color: var(--sub); overflow-wrap: anywhere; }
 .day { padding: 8px 2px 0; font-weight: 600; }
 

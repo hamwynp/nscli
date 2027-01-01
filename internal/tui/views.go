@@ -304,11 +304,27 @@ func (a *app) eventsPage(w int) []string {
 	if len(a.page.Events) == 0 {
 		return []string{sub.Render(" Nothing has changed yet")}
 	}
-	for i := a.offset[events]; i < min(a.offset[events]+a.rows(), len(a.page.Events)); i++ {
-		e := a.page.Events[i]
+	rows := a.eventRows()
+	for i := a.offset[events]; i < min(a.offset[events]+a.rows(), len(rows)); i++ {
+		e := *rows[i].e
+		if p := rows[i].part; p != nil {
+			line := "  " + sub.Render(fit("    "+when(p.At, now), 18)) + fit(p.Name, 30) + " " + fit(p.Detail, max(w-88, 20)) + " " + sub.Render(fit(p.Owner, 24)+" "+p.Now)
+			if i == a.cursor[events] {
+				line = highlight(line, w)
+			}
+			out = append(out, line)
+			continue
+		}
 		txt := e.Text
-		if len(e.Hosts) > 0 {
-			txt += sub.Render(": " + strings.Join(e.Hosts, ", "))
+		if len(e.Parts) > 0 {
+			mark := " ▸ "
+			if a.shown[eventKey(rows[i].e)] {
+				mark = " ▾ "
+			}
+			txt += sub.Render(mark + text.Counts(e.Networks, 3))
+			if len(e.Networks) == 0 {
+				txt += sub.Render(strings.Join(e.Hosts, ", "))
+			}
 		}
 		to := e.To
 		switch e.To {

@@ -125,7 +125,7 @@ browser warns the first time. If the server has a firewall, open TCP port 5151 i
 | `nscli country [section]` | Providers, ways out, DNS, clouds, apps |
 | `nscli sites [search]` | The watched sites |
 | `nscli site <host>` | Everything that can be found out about a site, listed or not |
-| `nscli events [search]` | What changed, and when; `--important`, `--all` |
+| `nscli events [search]` | What changed, and when; `--important`, `--all`, `--full` for every site |
 | `nscli watch [on\|off]` | Say so, or notify, when something important changes |
 | `nscli add`, `remove`, `group`, `mine` | Change the list (`-` reads names from a file or pipe) |
 | `nscli check <site>` | Look at a site now, step by step |

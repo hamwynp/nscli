@@ -58,6 +58,7 @@ type app struct {
 	land  *model.Country
 	sig   *model.Signal
 	page  server.EventPage
+	shown map[string]bool // joined events that are unfolded, by eventKey
 	err   string
 	note  string
 	busy  map[string]string // host -> what is being done to it
@@ -385,6 +386,10 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		case a.query[a.view] != "":
 			a.query[a.view] = ""
 			return a, a.load()
+		case a.view == events:
+			if rows := a.eventRows(); *cur < len(rows) && a.shown[eventKey(rows[*cur].e)] {
+				a.unfold(rows[*cur].e)
+			}
 		}
 		return a, nil
 	case "f":
@@ -411,6 +416,10 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		a.group, *cur, a.visual = (a.group+step+g)%g, 0, false
 		clear(a.picked)
 	case "enter", "l", "right", "o":
+		if rows := a.eventRows(); a.view == events && *cur < len(rows) && rows[*cur].part == nil && len(rows[*cur].e.Parts) > 0 {
+			a.unfold(rows[*cur].e)
+			return a, nil
+		}
 		if id := a.currentItem(); id != "" {
 			a.item, a.sig, a.scroll = id, nil, 0
 			return a, a.load()
@@ -654,6 +663,57 @@ func (a *app) landRows() []landRow {
 	return out
 }
 
+// eventRow is a line of the events: an event, or with part one of the changes joined in it.
+type eventRow struct {
+	e    *model.Event
+	part *model.Part
+}
+
+func (r eventRow) site() string {
+	if r.part != nil {
+		return r.part.Site
+	}
+	return r.e.Site
+}
+
+// eventKey stays the same while newer changes join the event.
+func eventKey(e *model.Event) string {
+	if len(e.Parts) == 0 {
+		return ""
+	}
+	return fmt.Sprint(e.Kind, e.From, e.To, e.Parts[len(e.Parts)-1].At)
+}
+
+func (a *app) eventRows() []eventRow {
+	var out []eventRow
+	for i := range a.page.Events {
+		e := &a.page.Events[i]
+		out = append(out, eventRow{e: e})
+		if len(e.Parts) > 0 && a.shown[eventKey(e)] {
+			for j := range e.Parts {
+				out = append(out, eventRow{e, &e.Parts[j]})
+			}
+		}
+	}
+	return out
+}
+
+// unfold shows the parts of an event or hides them again, and leaves the cursor on the event.
+func (a *app) unfold(e *model.Event) {
+	if a.shown == nil {
+		a.shown = map[string]bool{}
+	}
+	k := eventKey(e)
+	a.shown[k] = !a.shown[k]
+	for i, r := range a.eventRows() {
+		if r.e == e {
+			a.cursor[events] = i
+			break
+		}
+	}
+	a.clamp()
+}
+
 // currentItem is the thing of the country under the cursor, here or in the events.
 func (a *app) currentItem() string {
 	i := a.cursor[a.view]
@@ -663,8 +723,8 @@ func (a *app) currentItem() string {
 			return l[i].it.ID
 		}
 	case events:
-		if i < len(a.page.Events) && a.page.Events[i].Kind == "country" && !strings.HasSuffix(a.page.Events[i].Site, ".") {
-			return a.page.Events[i].Site
+		if l := a.eventRows(); i < len(l) && l[i].e.Kind == "country" && !strings.HasSuffix(l[i].site(), ".") {
+			return l[i].site()
 		}
 	}
 	return ""
@@ -675,7 +735,7 @@ func (a *app) length() int {
 		return len(a.landRows())
 	}
 	if a.view == events {
-		return len(a.page.Events)
+		return len(a.eventRows())
 	}
 	return len(a.visible())
 }
@@ -688,8 +748,8 @@ func (a *app) current() string {
 	i := a.cursor[a.view]
 	switch a.view {
 	case events:
-		if i < len(a.page.Events) && a.page.Events[i].Kind != "country" {
-			return a.page.Events[i].Site
+		if l := a.eventRows(); i < len(l) && l[i].e.Kind != "country" {
+			return l[i].site()
 		}
 	case sites, servers:
 		if l := a.visible(); i < len(l) {

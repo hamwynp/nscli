@@ -114,6 +114,7 @@ var (
 	eventKind  string
 	eventSite  string
 	eventThing string
+	eventFull  bool
 	eventAll   bool
 	eventTop   bool
 )
@@ -143,10 +144,28 @@ var eventsCmd = &cobra.Command{
 			return show(list, func(w io.Writer) {
 				for _, e := range list {
 					fmt.Fprintf(w, "%s  %s\n", time.Unix(e.At, 0).Format("2006-01-02 15:04"), e.Text)
+					printParts(w, e)
 				}
 			})
 		})
 	},
+}
+
+// printParts says what the sites of a joined event have in common, and with --full each of them.
+func printParts(w io.Writer, e model.Event) {
+	for _, l := range []string{text.Counts(e.Networks, 3), text.Counts(e.Reasons, 3)} {
+		if l != "" {
+			fmt.Fprintln(w, "    "+l)
+		}
+	}
+	if !eventFull {
+		return
+	}
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, p := range e.Parts {
+		fmt.Fprintf(t, "      %s\t%s\t%s\t%s\tnow %s\n", time.Unix(p.At, 0).Format("15:04"), p.Name, p.Detail, p.Owner, p.Now)
+	}
+	t.Flush()
 }
 
 func interruptible(d time.Duration) (context.Context, context.CancelFunc) {
@@ -219,6 +238,7 @@ func init() {
 	sitesCmd.Flags().StringVarP(&siteStatus, "status", "s", "", "only open, filtered, refused or unreachable ones")
 	eventsCmd.Flags().IntVarP(&eventCount, "number", "n", 30, "how many")
 	eventsCmd.Flags().StringVarP(&eventKind, "kind", "k", "", "only net, country, site, about, proto, address, limits or monitor")
+	eventsCmd.Flags().BoolVar(&eventFull, "full", false, "list every site of changes that happened together")
 	eventsCmd.Flags().StringVar(&eventThing, "thing", "", "only about one thing of the country, by its id in --json country")
 	eventsCmd.Flags().BoolVar(&eventTop, "important", false, "only what the whole country notices")
 	eventsCmd.Flags().BoolVar(&eventAll, "all", false, "small changes too")
