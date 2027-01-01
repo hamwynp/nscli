@@ -2,9 +2,12 @@
 package demo
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
+	"time"
 
 	"github.com/hamwynp/nscli/internal/db"
 	"github.com/hamwynp/nscli/internal/model"
@@ -175,8 +178,8 @@ func Fill(d *db.DB, now int64) error {
 			}
 		}
 	}
-	bad := map[string]string{"dns-honest": "false answer 10.10.34.36 for youtube.com", "dot": "no answer in time", "smtp25": "no answer in time", "ipv6": "no answer in time"}
-	for _, id := range []string{"dns-honest", "dns-udp", "doh", "dot", "http", "https", "quic", "stun", "ssh", "smtp", "smtp25", "ntp", "ping", "ipv6"} {
+	bad := map[string]string{"dns-honest": "false answer 10.10.34.36 for youtube.com", "dot": "no answer in time", "smtp25": "no answer in time", "ipv6": "no answer in time", "telegram": "no answer in time"}
+	for _, id := range []string{"dns-honest", "dns-udp", "doh", "dot", "http", "https", "quic", "stun", "ssh", "smtp", "smtp25", "ntp", "push", "telegram", "whatsapp", "signal", "tor", "ping", "ipv6"} {
 		for t := now - 7*86400; t <= now; t += 1800 {
 			p := model.Proto{ID: id, At: t, OK: bad[id] == "", Ms: 70 + r.Float64()*60, Detail: bad[id]}
 			if id == "quic" && t > now-30*3600 && t < now-20*3600 {
@@ -211,8 +214,28 @@ func Fill(d *db.DB, now int64) error {
 		return err
 	}
 
+	if err := fillCountry(d, r, now); err != nil {
+		return err
+	}
+	owners := []string{"Example Backbone", "Example Cloud", "Northern Transit"}
+	for i, s := range sites {
+		if err := d.SetOwner(ids[s.host], 64511+i%3, owners[i%3]); err != nil {
+			return err
+		}
+		if err := d.SaveDossier(ids[s.host], dossier(s, owners[i%3], 64511+i%3, now)); err != nil {
+			return err
+		}
+	}
+
 	ev := func(at int64, kind, site, from, to, text string) model.Event {
-		return model.Event{At: at, Kind: kind, Site: site, From: from, To: to, Text: text}
+		level := map[string]int{"net": model.Important, "proto": model.Important, "about": model.Minor}[kind]
+		if level == 0 && kind != "about" {
+			level = model.Normal
+		}
+		if site == "providers.64502" {
+			level = model.Important
+		}
+		return model.Event{Level: level, At: at, Kind: kind, Site: site, From: from, To: to, Text: text}
 	}
 	events := []model.Event{
 		ev(cuts[0].from, "net", "", model.Online, model.National, "Only the national network works: nothing abroad answers"),
@@ -222,15 +245,21 @@ func Fill(d *db.DB, now int64) error {
 		ev(cuts[2].from, "net", "", model.Online, model.Limited, "The connection is limited: 2 of 6 references abroad and 6 of 6 inside answer"),
 		ev(cuts[2].to, "net", "", model.Limited, model.Online, "The connection is back to normal"),
 		ev(now-2*86400-4000, "limits", "example-shop.ir", "", "", "example-shop.ir: requests per second went from 20 to 40"),
+		ev(now-3*86400, "country", "carriers.64513", model.Good, model.Odd, "Gulf Carrier: 2.1%, usually 9.4%"),
+		ev(now-2*86400, "country", "hosting.digitalocean", model.Good, model.Bad, "DigitalOcean: no answer in time"),
+		ev(now-31*3600, "about", "github.com", "Example Backbone", "Example Cloud", "github.com is on the network of Example Cloud now, before Example Backbone"),
 		ev(now-30*3600, "proto", "", "works", "blocked", "HTTP/3 (QUIC) stopped working: no answer in time"),
 		ev(now-20*3600, "proto", "", "blocked", "works", "HTTP/3 (QUIC) works again"),
 		ev(now-14*3600, "address", "", "203.0.113.90", "203.0.113.24", "The public address changed from 203.0.113.90 to 203.0.113.24 (Example Telecom (AS64500))"),
+		ev(now-9*3600-60, "country", "regions.india", model.Good, model.Odd, "India: 342 ms, usually 203 ms"),
 		ev(cuts[3].from, "net", "", model.Online, model.Offline, "Offline: the router answers, the provider doesn't"),
 		ev(cuts[3].to, "net", "", model.Offline, model.Online, "The connection is back to normal"),
 	}
 	for i, h := range []string{"docker.com", "adobe.com"} {
 		events = append(events, ev(now-5*3600+int64(i)*60, "site", h, model.Open, model.Refused, h+" went from open to refused: the site turns this address away (403)"))
 	}
+	events = append(events, ev(now-5*3600+600, "country", "providers.64502", model.Good, model.Bad, "Second Mobile: 1,610 networks, usually 4,812 networks"))
+	slices.SortStableFunc(events, func(a, b model.Event) int { return cmp.Compare(a.At, b.At) })
 	for _, e := range events {
 		if err := d.AddEvent(e); err != nil {
 			return err
@@ -238,6 +267,8 @@ func Fill(d *db.DB, now int64) error {
 	}
 	return nil
 }
+
+func dayText(t int64) string { return time.Unix(t, 0).UTC().Format("2006-01-02") }
 
 func steps(s site) []model.Step {
 	has := func(l string) bool { return len(s.layers) > 0 && (s.layers[0] == l || len(s.layers) > 1) }

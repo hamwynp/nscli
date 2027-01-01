@@ -27,6 +27,10 @@ type Config struct {
 	// DomesticSpeedURL is a file of 4 MB or more on a server inside the country.
 	DomesticSpeedURL string `json:"domesticSpeedUrl,omitempty"`
 
+	// PublicRecords allows asking RIPE, IODA, OONI and Team Cymru about the country and who owns the
+	// sites' networks, and registries, certificate logs and OONI about sites whose details are opened.
+	PublicRecords bool `json:"publicRecords"`
+
 	PulseSeconds int `json:"pulseSeconds"` // look at the reference points
 	QuickMinutes int `json:"quickMinutes"` // DNS and connect, every site
 	FullMinutes  int `json:"fullMinutes"`  // open the page, every site
@@ -42,7 +46,7 @@ type Config struct {
 }
 
 func Default() Config {
-	return Config{PulseSeconds: 30, QuickMinutes: 10, FullMinutes: 180, ProtoMinutes: 10,
+	return Config{PublicRecords: true, PulseSeconds: 30, QuickMinutes: 10, FullMinutes: 180, ProtoMinutes: 10,
 		SpeedHours: 4, LimitsHours: 24, KeepDays: 30}
 }
 

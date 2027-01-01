@@ -35,6 +35,12 @@ CREATE TABLE IF NOT EXISTS census (ts INT, scope TEXT, status TEXT, n INT, PRIMA
 CREATE TABLE IF NOT EXISTS limits (site INT, ts INT, data TEXT, PRIMARY KEY (site, ts)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts INT, kind TEXT, site TEXT, was TEXT, now TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
+CREATE TABLE IF NOT EXISTS items (n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, grp TEXT NOT NULL, data TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS points (item INT, ts INT, v REAL, PRIMARY KEY (item, ts)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS points_ts ON points (ts);
+CREATE TABLE IF NOT EXISTS dossiers (site INTEGER PRIMARY KEY, ts INT, data TEXT);
+CREATE TABLE IF NOT EXISTS facts (site INT, key TEXT, value TEXT, last INT, PRIMARY KEY (site, key, value)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS nets (prefix TEXT PRIMARY KEY, asn INT, owner TEXT, cc TEXT, ts INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);`
 
@@ -57,6 +63,10 @@ func Open(path string) (*DB, error) {
 		w.Close()
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := upgrade(w); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	r, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		w.Close()
@@ -64,6 +74,32 @@ func Open(path string) (*DB, error) {
 	}
 	r.SetMaxOpenConns(4)
 	return &DB{w: w, r: r}, nil
+}
+
+// upgrade adds the columns that files from 1.0 don't have.
+func upgrade(w *sql.DB) error {
+	for _, c := range []struct{ table, column, kind, then string }{
+		{"sites", "asn", "INT NOT NULL DEFAULT 0", ""},
+		{"sites", "owner", "TEXT NOT NULL DEFAULT ''", ""},
+		{"events", "level", "INT NOT NULL DEFAULT 1", "UPDATE events SET level=2 WHERE kind IN ('net', 'proto')"},
+	} {
+		var n int
+		if err := w.QueryRow("SELECT count(*) FROM pragma_table_info(?) WHERE name=?", c.table, c.column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := w.Exec("ALTER TABLE " + c.table + " ADD COLUMN " + c.column + " " + c.kind); err != nil {
+			return err
+		}
+		if c.then != "" {
+			if _, err := w.Exec(c.then); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (d *DB) Close() error { return errors.Join(d.r.Close(), d.w.Close()) }
@@ -172,7 +208,7 @@ func (d *DB) RemoveSite(host string) (bool, error) {
 			return err
 		}
 		found = true
-		for _, q := range []string{"groups", "samples", "hourly", "periods", "limits"} {
+		for _, q := range []string{"groups", "samples", "hourly", "periods", "limits", "dossiers", "facts"} {
 			if _, err := t.Exec("DELETE FROM "+q+" WHERE site=?", id); err != nil {
 				return err
 			}
@@ -201,7 +237,7 @@ func (d *DB) SetMine(host string, mine bool) error {
 
 // Sites returns every site without its history, by name.
 func (d *DB) Sites() ([]model.Site, error) {
-	rows, err := d.r.Query(`SELECT id, host, mine, status, layers, detail, since, checked, ips, ok, rtt,
+	rows, err := d.r.Query(`SELECT id, host, mine, status, layers, detail, since, checked, ips, ok, rtt, asn, owner,
 		coalesce((SELECT group_concat(name) FROM groups WHERE site=id), '') FROM sites ORDER BY host`)
 	if err != nil {
 		return nil, err
@@ -211,7 +247,7 @@ func (d *DB) Sites() ([]model.Site, error) {
 	for rows.Next() {
 		s := model.Site{Uptime: -1}
 		var layers, ips, groups string
-		if err := rows.Scan(&s.ID, &s.Host, &s.Mine, &s.Status, &layers, &s.Detail, &s.Since, &s.Checked, &ips, &s.OK, &s.RTT, &groups); err != nil {
+		if err := rows.Scan(&s.ID, &s.Host, &s.Mine, &s.Status, &layers, &s.Detail, &s.Since, &s.Checked, &ips, &s.OK, &s.RTT, &s.AS, &s.Owner, &groups); err != nil {
 			return nil, err
 		}
 		s.Layers, s.IPs, s.Groups = split(layers), split(ips), split(groups)
@@ -612,27 +648,38 @@ func (d *DB) Limits(id int64, n int) ([]model.Limits, error) {
 // ---------- events ----------
 
 func (d *DB) AddEvent(e model.Event) error {
-	_, err := d.w.Exec("INSERT INTO events (ts, kind, site, was, now, text) VALUES (?,?,?,?,?,?)", e.At, e.Kind, e.Site, e.From, e.To, e.Text)
+	_, err := d.w.Exec("INSERT INTO events (ts, kind, site, was, now, text, level) VALUES (?,?,?,?,?,?,?)", e.At, e.Kind, e.Site, e.From, e.To, e.Text, e.Level)
 	return err
 }
 
-// Events returns the newest first, from before the given id (0 = the end).
-func (d *DB) Events(kind, site, q string, before int64, limit int) ([]model.Event, error) {
-	where, args := []string{"1"}, []any{}
+// Filter picks events. Empty fields don't limit anything.
+type Filter struct {
+	Kind, Site, Q string
+	Level         int   // this important or more
+	Before, After int64 // ids
+	Limit         int
+}
+
+// Events returns the newest first.
+func (d *DB) Events(f Filter) ([]model.Event, error) {
+	where, args := []string{"level>=?"}, []any{f.Level}
 	add := func(cond string, v any) { where, args = append(where, cond), append(args, v) }
-	if kind != "" {
-		add("kind=?", kind)
+	if f.Kind != "" {
+		add("kind=?", f.Kind)
 	}
-	if site != "" {
-		add("site=?", site)
+	if f.Site != "" {
+		add("site=?", f.Site)
 	}
-	if q != "" {
-		where, args = append(where, "(instr(lower(text), lower(?)) OR instr(site, lower(?)))"), append(args, q, q)
+	if f.Q != "" {
+		where, args = append(where, "(instr(lower(text), lower(?)) OR instr(site, lower(?)))"), append(args, f.Q, f.Q)
 	}
-	if before > 0 {
-		add("id<?", before)
+	if f.Before > 0 {
+		add("id<?", f.Before)
 	}
-	rows, err := d.r.Query("SELECT id, ts, kind, site, was, now, text FROM events WHERE "+strings.Join(where, " AND ")+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
+	if f.After > 0 {
+		add("id>?", f.After)
+	}
+	rows, err := d.r.Query("SELECT id, ts, kind, site, was, now, text, level FROM events WHERE "+strings.Join(where, " AND ")+" ORDER BY id DESC LIMIT ?", append(args, f.Limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -640,7 +687,7 @@ func (d *DB) Events(kind, site, q string, before int64, limit int) ([]model.Even
 	out := []model.Event{}
 	for rows.Next() {
 		var e model.Event
-		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.Site, &e.From, &e.To, &e.Text); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &e.Kind, &e.Site, &e.From, &e.To, &e.Text, &e.Level); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -648,26 +695,34 @@ func (d *DB) Events(kind, site, q string, before int64, limit int) ([]model.Even
 	return out, rows.Err()
 }
 
-// Fold joins site events that went the same way within a quarter of an hour, so a wave of
-// filtering is one line and not two hundred. Newest first, as Events returns them.
+// Fold joins events that went the same way within a quarter of an hour, so a wave of filtering is
+// one line and not two hundred. Newest first, as Events returns them.
 func Fold(list []model.Event) []model.Event {
 	out := []model.Event{}
 next:
 	for _, e := range list {
-		if e.Kind == "site" {
+		if e.Kind == "site" || e.Kind == "country" && e.From != "" {
 			for i := len(out) - 1; i >= 0 && out[i].At-e.At < 900; i-- {
 				o := &out[i]
-				if o.Kind != "site" || o.From != e.From || o.To != e.To || o.Site == e.Site {
+				if o.Kind != e.Kind || o.From != e.From || o.To != e.To || o.Site == e.Site || section(*o) != section(e) {
 					continue
 				}
 				if o.Hosts == nil {
-					o.Hosts = []string{o.Site}
+					o.Hosts = []string{subject(*o)}
 				}
-				if !slices.Contains(o.Hosts, e.Site) {
-					o.Hosts = append(o.Hosts, e.Site)
+				if !slices.Contains(o.Hosts, subject(e)) {
+					o.Hosts = append(o.Hosts, subject(e))
 				}
-				o.Site = ""
-				o.Text = fmt.Sprintf("%d sites went from %s to %s", len(o.Hosts), e.From, e.To)
+				if e.Kind == "site" {
+					o.Site = ""
+					o.Text = fmt.Sprintf("%d sites went from %s to %s", len(o.Hosts), e.From, e.To)
+				} else {
+					o.Site = section(e) + "."
+					o.Text = fmt.Sprintf("%s: %d went from %s to %s", model.GroupName(section(e)), len(o.Hosts), e.From, e.To)
+				}
+				if len(o.Hosts) >= 10 || e.Kind == "country" && len(o.Hosts) >= 5 {
+					o.Level = model.Important
+				}
 				continue next
 			}
 		}
@@ -676,9 +731,35 @@ next:
 	return out
 }
 
-// Prune drops single checks from before the given time. Pulses and protocol checks stay for a year.
+// section is the group of a country event: "dns" for "dns.8.8.8.8".
+func section(e model.Event) string {
+	if e.Kind != "country" {
+		return ""
+	}
+	s, _, _ := strings.Cut(e.Site, ".")
+	return s
+}
+
+// subject is what an event is about, in words.
+func subject(e model.Event) string {
+	if e.Kind != "country" {
+		return e.Site
+	}
+	s, _, _ := strings.Cut(e.Text, ": ")
+	return s
+}
+
+// Prune drops single checks from before the given time. Pulses and protocol checks stay for a year;
+// of the country's values one an hour stays forever.
 func (d *DB) Prune(before, yearAgo int64) error {
 	if _, err := d.w.Exec("DELETE FROM samples WHERE ts<?", before); err != nil {
+		return err
+	}
+	if _, err := d.w.Exec(`DELETE FROM points WHERE ts<?1 AND (item, ts) NOT IN
+		(SELECT item, min(ts) FROM points WHERE ts<?1 GROUP BY item, ts/3600)`, before); err != nil {
+		return err
+	}
+	if _, err := d.w.Exec("DELETE FROM facts WHERE last<?", yearAgo); err != nil {
 		return err
 	}
 	_, err := d.w.Exec("DELETE FROM pulses WHERE ts<?", yearAgo-30*86400)

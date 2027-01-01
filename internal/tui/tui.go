@@ -20,12 +20,13 @@ type view int
 
 const (
 	network view = iota
+	country
 	sites
 	servers
 	events
 )
 
-var viewNames = []string{"Network", "Sites", "Servers", "Events"}
+var viewNames = []string{"Network", "Country", "Sites", "Servers", "Events"}
 
 type input int
 
@@ -37,7 +38,7 @@ const (
 	confirm
 )
 
-var eventKinds = []string{"", "net", "site", "proto", "speed", "address", "limits", "monitor"}
+var eventKinds = []string{"", "net", "country", "site", "about", "proto", "address", "limits", "monitor"}
 
 type app struct {
 	c    *client.Client
@@ -46,6 +47,7 @@ type app struct {
 
 	view   view
 	detail string // the open site, or ""
+	item   string // the open thing of the country, or ""
 	help   bool
 	rng    int // index into model.Ranges
 	scroll int // of the network, detail and help pages
@@ -53,18 +55,21 @@ type app struct {
 	over  *model.Overview
 	list  []model.Site
 	site  *model.SiteDetail
+	land  *model.Country
+	sig   *model.Signal
 	page  server.EventPage
 	err   string
 	note  string
 	busy  map[string]string // host -> what is being done to it
 	loads int               // requests on their way
 
-	cursor, offset [4]int // per view
+	cursor, offset [5]int // per view
 	group          int    // 0 = all
 	sort           int
 	status         int // 0 = all, else model.Statuses[status-1]
 	kind           int
-	query          [4]string
+	odd            bool // only what isn't as usual
+	query          [5]string
 	picked         map[string]bool
 	visual         bool
 	anchor         int
@@ -92,6 +97,8 @@ type loaded struct {
 	over *model.Overview
 	list []model.Site
 	site *model.SiteDetail
+	land *model.Country
+	sig  *model.Signal
 	page *server.EventPage
 	more bool // page goes on where the last one ended
 	err  error
@@ -113,7 +120,7 @@ func (a *app) rangeID() string { return model.Ranges[a.rng].ID }
 // load asks for what the current page shows.
 func (a *app) load() tea.Cmd {
 	a.loads++
-	c, rng, host, v := a.c, a.rangeID(), a.detail, a.view
+	c, rng, host, item, v := a.c, a.rangeID(), a.detail, a.item, a.view
 	kind, q := eventKinds[a.kind], a.query[events]
 	return func() tea.Msg {
 		var m loaded
@@ -121,17 +128,32 @@ func (a *app) load() tea.Cmd {
 		case host != "":
 			d, err := c.Site(host, rng)
 			m.site, m.err = &d, err
+		case item != "":
+			g, err := c.Item(item, rng)
+			m.sig, m.err = &g, err
+		case v == country:
+			l, err := c.Country()
+			m.land, m.err = &l, err
 		case v == network:
 			o, err := c.Overview(rng)
 			m.over, m.err = &o, err
 		case v == events:
-			p, err := c.Events(kind, "", q, 0)
+			p, err := c.Events(eventQuery(kind, q, 0))
 			m.page, m.err = &p, err
 		default:
 			m.list, m.err = c.Sites()
 		}
 		return m
 	}
+}
+
+// eventQuery asks for everything but the small changes, unless those are what is wanted.
+func eventQuery(kind, q string, before int64) client.EventQuery {
+	level := model.Normal
+	if kind == "about" || q != "" {
+		level = model.Minor
+	}
+	return client.EventQuery{Kind: kind, Q: q, Before: before, Level: level}
 }
 
 func (a *app) do(host, what string, f func() (string, error)) tea.Cmd {
@@ -170,6 +192,14 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.site != nil && m.site.Site.Host == a.detail {
 			a.site = m.site
 		}
+		if m.land != nil {
+			a.land = m.land
+			a.clamp()
+			a.skipHeading(false)
+		}
+		if m.sig != nil && m.sig.Item.ID == a.item {
+			a.sig = m.sig
+		}
 		if m.page != nil {
 			if m.more {
 				a.page.Events, a.page.Next = append(a.page.Events, m.page.Events...), m.page.Next
@@ -206,7 +236,7 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // ---------- keys ----------
 
 func (a *app) open(v view) (tea.Model, tea.Cmd) {
-	a.view, a.detail, a.site, a.scroll, a.visual = v, "", nil, 0, false
+	a.view, a.detail, a.item, a.site, a.sig, a.scroll, a.visual = v, "", "", nil, nil, 0, false
 	clear(a.picked)
 	return a, a.load()
 }
@@ -233,7 +263,7 @@ func (a *app) press(key string) (tea.Model, tea.Cmd) {
 	case "ctrl+_", "?":
 		a.help, a.scroll = true, 0
 		return a, nil
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "5":
 		return a.open(view(key[0] - '1'))
 	case "r":
 		if host := a.current(); host != "" && (a.view == sites || a.view == servers || a.detail != "") {
@@ -247,7 +277,7 @@ func (a *app) press(key string) (tea.Model, tea.Cmd) {
 		}
 		return a, a.load()
 	case "d", "D":
-		if a.detail != "" || a.view == network {
+		if a.detail != "" || a.item != "" || a.view == network {
 			step := 1
 			if key == "D" {
 				step = len(model.Ranges) - 1
@@ -256,7 +286,7 @@ func (a *app) press(key string) (tea.Model, tea.Cmd) {
 			return a, a.load()
 		}
 	}
-	if a.detail != "" {
+	if a.detail != "" || a.item != "" {
 		return a.detailKey(key)
 	}
 	if a.view == network {
@@ -291,8 +321,21 @@ func (a *app) detailKey(key string) (tea.Model, tea.Cmd) {
 	host, c := a.detail, a.c
 	switch key {
 	case "esc", "b", "h", "left", "backspace":
-		a.detail, a.site, a.scroll = "", nil, 0
+		a.detail, a.item, a.site, a.sig, a.scroll = "", "", nil, nil, 0
 		return a, a.load()
+	}
+	if a.item != "" {
+		a.scrollKey(key, a.lastKey)
+		return a, nil
+	}
+	switch key {
+	case "I":
+		return a, a.do(host, "looking at", func() (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			_, err := c.Look(ctx, host)
+			return "everything about " + host + " is up to date", err
+		})
 	case "L":
 		return a, a.do(host, "measuring", func() (string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
@@ -314,7 +357,8 @@ func (a *app) detailKey(key string) (tea.Model, tea.Cmd) {
 func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 	cur, n := &a.cursor[a.view], a.length()
 	half := max(a.rows()/2, 1)
-	isSites := a.view != events
+	isSites := a.view == sites || a.view == servers
+	was := *cur
 	switch key {
 	case "j", "down":
 		*cur++
@@ -345,9 +389,12 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		return a, nil
 	case "f":
 		*cur = 0
-		if isSites {
+		switch {
+		case isSites:
 			a.status = (a.status + 1) % (len(model.Statuses) + 1)
-		} else {
+		case a.view == country:
+			a.odd = !a.odd
+		default:
 			a.kind = (a.kind + 1) % len(eventKinds)
 			a.page = server.EventPage{}
 			return a, a.load()
@@ -364,6 +411,10 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		a.group, *cur, a.visual = (a.group+step+g)%g, 0, false
 		clear(a.picked)
 	case "enter", "l", "right", "o":
+		if id := a.currentItem(); id != "" {
+			a.item, a.sig, a.scroll = id, nil, 0
+			return a, a.load()
+		}
 		if host := a.current(); host != "" {
 			a.detail, a.site, a.scroll = host, nil, 0
 			return a, a.load()
@@ -414,6 +465,7 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		a.in, a.victims = confirm, hosts
 	}
 	a.clamp()
+	a.skipHeading(*cur < was)
 	if a.visual {
 		clear(a.picked)
 		rows := a.visible()
@@ -426,7 +478,7 @@ func (a *app) listKey(key, prev string) (tea.Model, tea.Cmd) {
 		a.loads++
 		c, kind, q, next := a.c, eventKinds[a.kind], a.query[events], a.page.Next
 		return a, func() tea.Msg {
-			p, err := c.Events(kind, "", q, next)
+			p, err := c.Events(eventQuery(kind, q, next))
 			return loaded{page: &p, more: true, err: err}
 		}
 	}
@@ -467,6 +519,7 @@ func (a *app) typing(m tea.KeyMsg) (tea.Model, tea.Cmd) {
 			a.page = server.EventPage{}
 			return a, a.load()
 		case mode == search || text == "":
+			a.skipHeading(false)
 			return a, nil
 		case mode == yank:
 			hosts := a.chosen()
@@ -543,7 +596,7 @@ func (a *app) visible() []model.Site {
 		case a.view == servers && !s.Mine,
 			a.view == sites && a.group > 0 && !slices.Contains(s.Groups, groups[a.group]),
 			a.status > 0 && s.Status != model.Statuses[a.status-1],
-			q != "" && !strings.Contains(s.Host, q):
+			q != "" && !strings.Contains(s.Host, q) && !strings.Contains(strings.ToLower(s.Owner), q):
 			continue
 		}
 		out = append(out, s)
@@ -574,7 +627,53 @@ func cmp(a, b float64, aNone, bNone bool) int {
 	return 1
 }
 
+// landRow is a line of the country view: a heading, or a thing under it.
+type landRow struct {
+	head string
+	it   model.Item
+}
+
+func (a *app) landRows() []landRow {
+	if a.land == nil {
+		return nil
+	}
+	q := strings.ToLower(a.query[country])
+	var out []landRow
+	for _, g := range a.land.Groups {
+		first := true
+		for _, it := range g.Items {
+			if a.odd && it.State == model.Good || q != "" && !strings.Contains(strings.ToLower(g.Name+" "+it.Name+" "+it.Note+" "+it.Detail), q) {
+				continue
+			}
+			if first {
+				out, first = append(out, landRow{head: g.Name}), false
+			}
+			out = append(out, landRow{it: it})
+		}
+	}
+	return out
+}
+
+// currentItem is the thing of the country under the cursor, here or in the events.
+func (a *app) currentItem() string {
+	i := a.cursor[a.view]
+	switch a.view {
+	case country:
+		if l := a.landRows(); i < len(l) {
+			return l[i].it.ID
+		}
+	case events:
+		if i < len(a.page.Events) && a.page.Events[i].Kind == "country" && !strings.HasSuffix(a.page.Events[i].Site, ".") {
+			return a.page.Events[i].Site
+		}
+	}
+	return ""
+}
+
 func (a *app) length() int {
+	if a.view == country {
+		return len(a.landRows())
+	}
 	if a.view == events {
 		return len(a.page.Events)
 	}
@@ -589,7 +688,7 @@ func (a *app) current() string {
 	i := a.cursor[a.view]
 	switch a.view {
 	case events:
-		if i < len(a.page.Events) {
+		if i < len(a.page.Events) && a.page.Events[i].Kind != "country" {
 			return a.page.Events[i].Site
 		}
 	case sites, servers:
@@ -612,6 +711,26 @@ func (a *app) chosen() []string {
 		out = []string{h}
 	}
 	return out
+}
+
+// skipHeading moves the cursor off a heading, the way it was going.
+func (a *app) skipHeading(up bool) {
+	if a.view != country {
+		return
+	}
+	list, c := a.landRows(), &a.cursor[country]
+	if *c >= len(list) || list[*c].head == "" {
+		return
+	}
+	if up && *c > 0 {
+		*c--
+	} else {
+		*c++
+	}
+	a.clamp()
+	if *c == 1 { // the first heading stays in sight
+		a.offset[country] = 0
+	}
 }
 
 func (a *app) clamp() {

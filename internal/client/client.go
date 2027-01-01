@@ -275,8 +275,26 @@ func (c *Client) Site(host, rng string) (d model.SiteDetail, err error) {
 	return d, err
 }
 
-func (c *Client) Events(kind, site, q string, before int64) (p server.EventPage, err error) {
-	err = c.get("events", url.Values{"kind": {kind}, "site": {site}, "q": {q}, "before": {fmt.Sprint(before)}}, &p)
+func (c *Client) Country() (v model.Country, err error) {
+	err = c.get("country", nil, &v)
+	return v, err
+}
+
+func (c *Client) Item(id, rng string) (v model.Signal, err error) {
+	err = c.get("item", url.Values{"id": {id}, "range": {rng}}, &v)
+	return v, err
+}
+
+// EventQuery picks events. Empty fields don't limit anything.
+type EventQuery struct {
+	Kind, Site, Item, Q string
+	Level               int
+	Before, After       int64
+}
+
+func (c *Client) Events(q EventQuery) (p server.EventPage, err error) {
+	err = c.get("events", url.Values{"kind": {q.Kind}, "site": {q.Site}, "item": {q.Item}, "q": {q.Q}, "level": {fmt.Sprint(q.Level)},
+		"before": {fmt.Sprint(q.Before)}, "after": {fmt.Sprint(q.After)}}, &p)
 	return p, err
 }
 
@@ -314,6 +332,12 @@ func (c *Client) SetMine(host string, mine bool) error {
 func (c *Client) Check(ctx context.Context, host string) (r model.Report, err error) {
 	err = c.post(ctx, "check", server.Request{Hosts: []string{host}}, &r)
 	return r, err
+}
+
+// Look finds out everything about a site now.
+func (c *Client) Look(ctx context.Context, host string) (d model.Dossier, err error) {
+	err = c.post(ctx, "look", server.Request{Hosts: []string{host}}, &d)
+	return d, err
 }
 
 func (c *Client) Limits(ctx context.Context, host string) (l model.Limits, err error) {

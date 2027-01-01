@@ -1,4 +1,4 @@
-// The panel: the same four views as nstui. Everything that comes from the network is put in with
+// The panel: the same views as nstui. Everything that comes from the network is put in with
 // textContent, never as HTML.
 
 const $ = id => document.getElementById(id)
@@ -6,8 +6,10 @@ const SVG = 'http://www.w3.org/2000/svg'
 const STATUSES = ['open', 'filtered', 'refused', 'unreachable']
 const STATES = { online: 'Online', limited: 'Limited', national: 'National network only', offline: 'Offline' }
 const RANGES = [['hour', 'Hour'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['quarter', '90 days'], ['year', 'Year']]
-const VIEWS = [['network', 'Network'], ['sites', 'Sites'], ['servers', 'Servers'], ['events', 'Events']]
-const KINDS = [['', 'All'], ['net', 'Connection'], ['site', 'Sites'], ['proto', 'Protocols'], ['address', 'Address'], ['limits', 'Limits'], ['monitor', 'Monitor']]
+const VIEWS = [['network', 'Network'], ['country', 'Country'], ['sites', 'Sites'], ['servers', 'Servers'], ['events', 'Events']]
+const KINDS = [['', 'All'], ['net', 'Connection'], ['country', 'Country'], ['site', 'Sites'], ['about', 'About sites'], ['proto', 'Protocols'], ['address', 'Address'], ['limits', 'Limits'], ['monitor', 'Monitor']]
+const LEVELS = [['0', 'Everything'], ['1', 'Without small changes'], ['2', 'Important only']]
+const GROUPS = { world: 'Seen from abroad', providers: 'Providers', carriers: 'Carriers abroad', paths: 'Ways out', regions: 'Distance to the world', hosting: 'Clouds and big services', apps: 'Apps, tested by volunteers', dns: 'DNS servers', names: 'Root and country name servers', ports: 'Ports to abroad' }
 const SORTS = [['name', 'Name'], ['uptime', 'Uptime'], ['latency', 'Latency'], ['change', 'Last change']]
 
 const keep = {
@@ -16,6 +18,7 @@ const keep = {
 }
 const S = {
   view: 'network', host: '', range: keep.get('range', 'day'), over: null, list: null, site: null,
+  item: '', land: null, sig: null, odd: false, level: keep.get('level', '1'),
   events: [], next: 0, kind: '', q: '', group: '', status: '', sort: 'name', picked: new Set(), cur: 0,
   tables: new Set(), busy: new Map(), signIn: false, g: false,
 }
@@ -43,12 +46,16 @@ function s(tag, props, ...kids) {
 }
 const SHAPES = { open: 'M5 0a5 5 0 100 10A5 5 0 005 0', refused: 'M5 0.5L10 9.5H0z', filtered: 'M5 0l5 5-5 5-5-5z', unreachable: 'M5 0a5 5 0 100 10A5 5 0 005 0m0 2.4a2.6 2.6 0 110 5.2 2.6 2.6 0 010-5.2' }
 Object.assign(SHAPES, { online: SHAPES.open, limited: SHAPES.refused, national: SHAPES.filtered, offline: SHAPES.unreachable })
+Object.assign(SHAPES, { good: SHAPES.open, odd: SHAPES.refused, bad: SHAPES.unreachable })
+const DOING = { good: 'as usual', odd: 'odd', bad: 'bad' }
 function mark(status, word = status) {
   return h('span', { class: 'st ' + (status || 'none') },
     s('svg', { viewBox: '0 0 10 10', 'aria-hidden': 'true' }, s('path', { d: SHAPES[status] ?? 'M3 5h4', 'fill-rule': 'evenodd', ...(SHAPES[status] ? {} : { stroke: 'currentColor' }) })), word)
 }
 const cssVar = { open: 'var(--open)', filtered: 'var(--filtered)', refused: 'var(--refused)', unreachable: 'var(--unreachable)', online: 'var(--open)', limited: 'var(--refused)', national: 'var(--filtered)', offline: 'var(--unreachable)' }
 
+// 41,425 networks, 82 ms, 35.7%
+const amount = (v, unit = '') => !(v > 0) && unit !== '%' ? '–' : (v < 10 && v % 1 ? v.toFixed(1) : Math.round(v).toLocaleString('en')) + (unit[0] === '%' ? unit : unit && ' ' + unit)
 const ms = v => !(v > 0) ? '–' : v < 10 ? v.toFixed(1) + ' ms' : v < 10000 ? Math.round(v) + ' ms' : Math.round(v / 1000) + ' s'
 const pct = v => !(v >= 0) ? '–' : v === 0 || v >= 100 ? v.toFixed(0) + '%' : v > 99.9 ? '99.9%' : v.toFixed(1) + '%'
 function span(t) {
@@ -95,6 +102,7 @@ async function api(path, body) {
   return data
 }
 
+const eventLevel = () => S.kind === 'about' ? 0 : S.level
 let loading = 0
 async function load(quiet) {
   const turn = ++loading
@@ -105,11 +113,18 @@ async function load(quiet) {
       q.set('host', S.host)
       const d = await api('site?' + q)
       if (turn === loading) S.site = d
+    } else if (S.item) {
+      q.set('id', S.item)
+      const [d, e] = await Promise.all([api('item?' + q), api('events?' + new URLSearchParams({ item: S.item }))])
+      if (turn === loading) S.sig = { ...d, events: e.events }
+    } else if (S.view === 'country') {
+      const d = await api('country')
+      if (turn === loading) S.land = d
     } else if (S.view === 'network') {
       const d = await api('overview?' + q)
       if (turn === loading) S.over = d
     } else if (S.view === 'events') {
-      const d = await api('events?' + new URLSearchParams({ kind: S.kind, q: S.q }))
+      const d = await api('events?' + new URLSearchParams({ kind: S.kind, q: S.q, level: eventLevel() }))
       if (turn === loading && (!quiet || S.events.length <= d.events.length)) { S.events = d.events; S.next = d.next ?? 0 }
     } else {
       const d = await api('sites')
@@ -150,6 +165,7 @@ async function act(host, what, path, body, done) {
   load(true)
 }
 const check = host => act(host, 'checking', 'check', { hosts: [host] }, r => `${r.host}: ${r.status}, ${r.detail}`)
+const look = host => act(host, 'looking', 'look', { hosts: [host] }, () => `Everything about ${host} is up to date`)
 const measure = host => act(host, 'measuring', 'limits', { hosts: [host] }, () => `Limits of ${host} measured`)
 
 // ---------- charts ----------
@@ -348,7 +364,7 @@ function shown() {
     latency: (a, b) => !a.rtt - !b.rtt || (a.rtt ?? 0) - (b.rtt ?? 0),
     change: (a, b) => (b.since ?? 0) - (a.since ?? 0),
   }[S.sort]
-  return (S.list ?? []).filter(x => (S.view !== 'servers' || x.mine) && (!S.group || S.view === 'servers' || x.groups?.includes(S.group)) && (!S.status || x.status === S.status) && x.host.includes(q)).sort(by)
+  return (S.list ?? []).filter(x => (S.view !== 'servers' || x.mine) && (!S.group || S.view === 'servers' || x.groups?.includes(S.group)) && (!S.status || x.status === S.status) && (x.host.includes(q) || x.owner?.toLowerCase().includes(q))).sort(by)
 }
 
 function siteRows() {
@@ -424,9 +440,10 @@ function siteView() {
   const up = d.buckets.map(b => ({ t: b.t, v: b.n ? b.up : null, n: b.n })), rtt = d.buckets.map(b => ({ t: b.t, v: b.rtt > 0 ? b.rtt : null, max: b.max }))
   const past = [l, ...d.past ?? []].filter(Boolean)
   return [
-    h('div', { class: 'bar' }, h('div', {}, h('h1', {}, x.host), h('div', { class: 'bar' }, mark(x.status, x.status || 'waiting'), h('span', { class: 'sub' }, [x.since && 'for ' + span(now() - x.since), x.detail, x.groups?.join(', ')].filter(Boolean).join('  ·  ')))), h('span', { class: 'grow' }), ranges()),
+    h('div', { class: 'bar' }, h('div', {}, h('h1', {}, x.host), h('div', { class: 'bar' }, mark(x.status, x.status || 'waiting'), h('span', { class: 'sub' }, [x.since && 'for ' + span(now() - x.since), x.detail, x.owner, x.groups?.join(', ')].filter(Boolean).join('  ·  ')))), h('span', { class: 'grow' }), ranges()),
     h('div', { class: 'bar' }, h('button', { class: 'main', disabled: !!busy, onclick: () => check(x.host) }, busy === 'checking' ? 'Checking…' : 'Check now'),
       h('button', { disabled: !!busy, onclick: () => measure(x.host) }, busy === 'measuring' ? 'Measuring…' : 'Measure limits'),
+      h('button', { disabled: !!busy || d.looking, onclick: () => look(x.host) }, busy === 'looking' || d.looking ? 'Looking…' : 'Find out everything again'),
       h('button', { onclick: () => change('mine', { hosts: [x.host], mine: !x.mine }, 'Saved') }, x.mine ? 'Not my server' : 'My server'),
       h('button', { class: 'bad', onclick: () => confirmRemove([x.host]) }, 'Remove')),
     h('div', { class: 'two' },
@@ -438,6 +455,7 @@ function siteView() {
       h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Last look'), h('span', { class: 'grow' }), h('span', { class: 'sub' }, x.checked ? short(x.checked) : '')),
         table(['Step', 'Took', ''], (d.report?.steps ?? []).map(t => [mark(t.ok ? 'open' : 'unreachable', t.name), t.ms ? ms(t.ms) : '', h('span', { class: 'sub', style: 'overflow-wrap:anywhere' }, t.detail ?? '')]))),
       h('section', { class: 'card' }, h('div', { class: 'bar' }, title('History')), h('div', { class: 'scroll' }, table(['Status', 'From', 'Length', ''], d.periods.map(p => [mark(p.status), short(p.start), span((p.end || now()) - p.start), h('span', { class: 'sub' }, p.detail ?? '')]))))),
+    ...about(d),
     l && h('h1', { style: 'margin-top:8px' }, 'Limits'),
     l && h('div', { class: 'two' }, limitGroups(l).map(([name, rows]) => h('section', { class: 'card' }, h('div', { class: 'bar' }, title(name)), h('dl', { class: 'kv' }, rows.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))))),
     past.length > 1 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Measured before')), h('div', { class: 'scroll' }, table(['When', 'Requests/s', 'Connections', 'Packet', 'Ping', 'Ports'],
@@ -445,12 +463,101 @@ function siteView() {
   ]
 }
 
+// everything else about a site. The server has put it into words already.
+function about(d) {
+  const x = d.dossier, days = x?.days ?? []
+  if (!x) return d.looking ? [h('div', { class: 'empty' }, 'Looking…')] : []
+  const share = days.map(e => ({ t: Date.parse(e.key) / 1000, v: e.ok + e.blocked ? e.blocked / (e.ok + e.blocked) * 100 : null, n: e.ok + e.blocked }))
+  const cards = [
+    share.length > 1 && chartCard('days', title('Signs of blocking across the country', 'var(--filtered)'), h('span', { class: 'sub num' }, days.reduce((a, e) => a + e.count, 0) + ' tests'),
+      line({ points: share, color: 'var(--filtered)', unit: '%', top: 100, name: 'Signs of blocking', height: 130, extra: p => [h('div', { class: 'sub' }, p.n + ' tests by volunteers')] }),
+      ['Day', 'Signs of blocking', 'Tests'], () => share.toReversed().map(p => [date(p.t, { day: 'numeric', month: 'short' }), pct(p.v), p.n])),
+    ...(d.sheets ?? []).map(sheet),
+    d.near?.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Also on this network'), h('span', { class: 'grow' }), h('span', { class: 'sub' }, d.site.owner)),
+      h('div', { class: 'legend scroll' }, d.near.map(n => h('button', { onclick: () => go('site/' + n.host) }, mark(n.status, n.host))))),
+    d.events?.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('What changed')), h('div', { class: 'scroll' }, changes(d.events))),
+  ]
+  return [h('div', { class: 'bar', style: 'margin-top:8px' }, h('h1', {}, 'Everything else'), h('span', { class: 'grow' }), h('span', { class: 'sub' }, 'found out ' + short(x.at))), h('div', { class: 'columns' }, cards)]
+}
+const WIDE = new Set(['records', 'headers', 'names', 'answers', 'path'])
+function sheet(x) {
+  return h('section', { class: 'card' }, h('div', { class: 'bar' }, title(x.title)),
+    h('div', { class: x.rows.length > 9 ? 'scroll' : '' }, h('dl', { class: 'kv' + (WIDE.has(x.id) ? ' thin' : '') }, x.rows.flatMap(r => [
+      h('dt', {}, r.state ? mark(r.state, r.name) : r.name), h('dd', {}, r.value, r.note && h('div', { class: 'sub small' }, r.note))]))))
+}
+const changes = list => table(['When', ''], list.map(e => [short(e.at), h('span', { class: 'st', style: 'white-space:normal' }, toneOf(e) && mark(toneOf(e), ''), e.text)]))
+
+// ---------- the country ----------
+
+// A small line between its own lowest and highest value.
+function trend(v, state) {
+  const real = (v ?? []).filter(x => x >= 0)
+  if (real.length < 2) return h('span')
+  let hi = Math.max(...real), lo = Math.min(...real)
+  const w = 120, H = 24, mid = (lo + hi) / 2
+  if (hi - lo < hi * .4) [lo, hi] = [mid - hi * .2, mid + hi * .2] // a small wobble isn't a mountain range
+  const el = s('svg', { viewBox: `0 0 ${w} ${H}`, class: 'trend ' + (state || 'none'), 'aria-hidden': 'true', preserveAspectRatio: 'none' })
+  let d = '', pen = false
+  v.forEach((x, i) => {
+    if (x < 0) { pen = false; return }
+    d += (pen ? 'L' : 'M') + (i / (v.length - 1) * w).toFixed(1) + ' ' + (H - 2 - (hi > lo ? (x - lo) / (hi - lo) : 1) * (H - 4)).toFixed(1)
+    pen = true
+  })
+  el.append(s('path', { d, fill: 'none', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }))
+  return el
+}
+function thing(it) {
+  return h('a', { class: 'thing', href: '#item/' + it.id }, mark(it.state, ''),
+    h('span', { class: 'what' }, it.name, h('span', { class: 'sub small' }, it.detail || it.note || '')),
+    trend(it.line, it.state), h('span', { class: 'num right' }, amount(it.value, it.unit)))
+}
+function countryView() {
+  const c = S.land
+  if (!c) return [h('div', { class: 'empty' }, '…')]
+  if (!c.groups.length) return [h('div', { class: 'empty' }, 'Nothing measured yet')]
+  const all = c.groups.flatMap(g => g.items), q = S.q.toLowerCase()
+  const fits = (g, it) => (!S.odd || it.state !== 'good') && (!q || `${g.name} ${it.name} ${it.note} ${it.detail}`.toLowerCase().includes(q))
+  const groups = c.groups.map(g => ({ ...g, all: g.items, items: g.items.filter(it => fits(g, it)) })).filter(g => g.items.length)
+  return [
+    h('div', { class: 'bar' }, h('input', { id: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: S.q, onchange: e => { S.q = e.target.value; draw() } }),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Show' }, [[false, `All ${all.length}`], [true, `Not as usual ${all.filter(x => x.state !== 'good').length}`]].map(([v, n]) =>
+        h('button', { 'aria-pressed': String(S.odd === v), onclick: () => { S.odd = v; draw() } }, n)))),
+    !q && !S.odd && c.unusual.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('New this week')),
+      h('div', {}, c.unusual.map(it => h('a', { class: 'thing news', href: '#item/' + it.id }, mark(it.state, ''), h('span', { class: 'what' }, it.name, h('span', { class: 'sub small' }, GROUPS[it.group])),
+        h('span', {}, amount(it.value, it.unit), it.usual > 0 && h('span', { class: 'sub' }, `  usually ${amount(it.usual, it.unit)}`)), h('span', { class: 'sub num right' }, span(c.now - it.since)))))),
+    groups.length ? h('div', { class: 'columns' }, groups.map(g => h('section', { class: 'card' }, h('div', { class: 'bar' }, title(g.name), h('span', { class: 'grow' }),
+      ['odd', 'bad'].map(x => [x, g.all.filter(i => i.state === x).length]).filter(x => x[1]).map(([x, n]) => h('span', { class: 'sub' }, mark(x, `${n} ${x}`)))), g.items.map(thing)))) : h('div', { class: 'empty' }, 'Nothing here'),
+  ]
+}
+function itemView() {
+  const g = S.sig
+  if (!g || g.item.id !== S.item) return [h('div', { class: 'empty' }, '…')]
+  const it = g.item, r = RANGES.find(x => x[0] === g.range)
+  const facts = [['Now', it.value > 0 && amount(it.value, it.unit)], ['Usually', it.usual > 0 && amount(it.usual, it.unit)], ['About', it.note], ['Found', it.detail], ['Measured', short(it.at)]].filter(x => x[1])
+  return [
+    h('div', { class: 'bar' }, h('div', {}, h('h1', {}, it.name), h('div', { class: 'bar' }, mark(it.state, DOING[it.state] ?? 'not judged yet'), h('span', { class: 'sub' }, [it.since && 'for ' + span(now() - it.since), GROUPS[it.group]].filter(Boolean).join('  ·  ')))), h('span', { class: 'grow' }), ranges()),
+    ...g.series.map((x, i) => {
+      const pts = x.points.map(p => ({ t: p.t, v: p.v })), gap = pts.length > 2 ? 4 * pts.slice(1).map((p, j) => p.t - pts[j].t).sort((a, b) => a - b)[Math.floor(pts.length / 2)] : 0
+      return chartCard('series' + i, title(x.name, 'var(--accent)'), h('b', { class: 'big-num num' }, amount(pts.at(-1).v, x.unit)),
+        line({ points: pts, color: 'var(--accent)', unit: x.unit[0] === '%' ? '%' : x.unit, name: x.name, height: 180, gap }), ['Time', r[1]], () => pts.toReversed().map(p => [short(p.t), amount(p.v, x.unit)]))
+    }),
+    h('div', { class: 'two' }, h('section', { class: 'card' }, h('div', { class: 'bar' }, title('What is known')), h('dl', { class: 'kv' }, facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
+      g.events?.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('What changed')), h('div', { class: 'scroll' }, changes(g.events)))),
+    it.hops?.length > 0 && h('section', { class: 'card' }, h('div', { class: 'bar' }, title('Router by router')), table(['', 'Address', 'Network', 'Country', 'Took'],
+      it.hops.map(x => [x.n, x.ip ?? h('span', { class: 'sub' }, 'silent'), x.name ?? '', x.cc ?? '', x.ms ? ms(x.ms) : '']))),
+  ]
+}
+
 // ---------- events ----------
 
+const toneOf = e => ({ works: 'open', blocked: 'filtered' })[e.to] ?? (SHAPES[e.to] ? e.to : '')
+// where an event leads; one about many things at once leads to all of them
+const target = e => !e.site ? '' : e.kind !== 'country' ? 'site/' + e.site : e.site.endsWith('.') ? 'country' : 'item/' + e.site
 function eventsView() {
   const out = [h('div', { class: 'bar' },
     h('input', { id: 'search', type: 'search', placeholder: 'Search', 'aria-label': 'Search', value: S.q, onchange: e => { S.q = e.target.value; load() } }),
-    h('div', { class: 'seg', role: 'group', 'aria-label': 'Kind' }, KINDS.map(([id, n]) => h('button', { 'aria-pressed': String(S.kind === id), onclick: () => { S.kind = id; S.events = []; load() } }, n))))]
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Kind' }, KINDS.map(([id, n]) => h('button', { 'aria-pressed': String(S.kind === id), onclick: () => { S.kind = id; S.events = []; load() } }, n))),
+    S.kind !== 'about' && h('select', { 'aria-label': 'Importance', onchange: e => { S.level = e.target.value; keep.set('level', S.level); S.events = []; load() } }, LEVELS.map(([v, n]) => h('option', { value: v, selected: v === S.level }, n))))]
   if (!S.events.length) return [...out, h('div', { class: 'empty' }, 'Nothing has changed yet')]
   let day = '', rows
   S.events.forEach((e, i) => {
@@ -459,12 +566,12 @@ function eventsView() {
       day = d
       out.push(h('div', { class: 'day' }, d, h('span', { class: 'sub', style: 'font-weight:400' }, '  ·  ' + shamsi(e.at))), rows = h('div', { class: 'rows' }))
     }
-    const to = { works: 'open', blocked: 'filtered' }[e.to] ?? (e.kind === 'site' || e.kind === 'net' ? e.to : '')
-    rows.append(h('div', { class: 'event' + (e.site ? ' link' : '') + (i === S.cur ? ' cur' : ''), onclick: () => e.site && S.view === 'events' && go('site/' + e.site) },
-      h('span', { class: 'sub num' }, clock(e.at)), h('div', {}, h('span', { class: 'st', style: 'white-space:normal' }, mark(to, ''), e.text), e.hosts && h('details', {}, h('summary', {}, 'Sites'), e.hosts.join(', ')))))
+    const to = toneOf(e), link = target(e)
+    rows.append(h('div', { class: 'event' + (link ? ' link' : '') + (i === S.cur ? ' cur' : ''), onclick: () => link && go(link) },
+      h('span', { class: 'sub num' }, clock(e.at)), h('div', {}, h('span', { class: 'st', style: 'white-space:normal' }, mark(to, ''), e.text), e.hosts && h('details', { onclick: x => x.stopPropagation() }, h('summary', {}, e.kind === 'country' ? 'Which' : 'Sites'), e.hosts.join(', ')))))
   })
   if (S.next) out.push(h('button', { onclick: async () => {
-    try { const d = await api('events?' + new URLSearchParams({ kind: S.kind, q: S.q, before: S.next })); S.events.push(...d.events); S.next = d.next ?? 0; draw() } catch (e) { toast(e.message, true) }
+    try { const d = await api('events?' + new URLSearchParams({ kind: S.kind, q: S.q, level: eventLevel(), before: S.next })); S.events.push(...d.events); S.next = d.next ?? 0; draw() } catch (e) { toast(e.message, true) }
   } }, 'Older'))
   return out
 }
@@ -496,13 +603,16 @@ function confirmRemove(hosts) {
     h('h2', {}, `Remove ${hosts.length === 1 ? hosts[0] : hosts.length + ' sites'} and the history?`), h('div', { class: 'bar' }, h('span', { class: 'grow' }), cancel(), h('button', { class: 'main' }, 'Remove'))))
 }
 const KEYS = [
-  ['Everywhere', [['1 2 3 4', 'Network, sites, servers, events'], ['d / D', 'Longer, shorter time range'], ['r', 'Refresh, or check the open site'], ['t', 'Dark, light, or as the system'], ['Ctrl+/', 'This card']]],
+  ['Everywhere', [['1 … 5', 'Network, country, sites, servers, events'], ['d / D', 'Longer, shorter time range'], ['r', 'Refresh, or check the open site'], ['t', 'Dark, light, or as the system'], ['Ctrl+/', 'This card']]],
   ['Lists', [['j / k', 'Down, up'], ['gg / G', 'Top, bottom'], ['Enter', 'Open'], ['/', 'Search'], ['Space', 'Select'], ['a', 'Add']]],
-  ['One site', [['Esc', 'Back'], ['L', 'Measure the limits']]],
+  ['One site', [['Esc', 'Back'], ['I', 'Find out everything again'], ['L', 'Measure the limits']]],
   ['Charts', [['← / →', 'Read the values']]],
 ]
+const WORDS = [['open', 'It loads'], ['filtered', 'The network in between blocks it: a false DNS answer, a cut connection or a block page'],
+  ['refused', 'It answers, but turns Iranian addresses away'], ['unreachable', 'No answer, and nothing that proves it is blocked']]
 function help() {
-  dialog(true, h('div', { class: 'keys' }, KEYS.map(([name, rows]) => h('section', {}, h('h2', {}, name), rows.map(([k, v]) => h('div', {}, h('kbd', {}, k), v))))))
+  dialog(true, h('div', { class: 'keys' }, KEYS.map(([name, rows]) => h('section', {}, h('h2', {}, name), rows.map(([k, v]) => h('div', {}, h('kbd', {}, k), v)))),
+    h('section', {}, h('h2', {}, 'What the words mean'), WORDS.map(([k, v]) => h('div', {}, h('kbd', {}, mark(k)), v)))))
 }
 
 // ---------- the frame ----------
@@ -530,32 +640,35 @@ function draw() {
   header()
   const y = scrollY, focus = document.activeElement?.id
   // a field someone is typing in stays as it is
-  if (focus === 'search' && S.view !== 'events' && !S.host) { refreshRows(); return }
-  const kids = S.host ? siteView() : S.view === 'network' ? network() : S.view === 'events' ? eventsView() : sitesView()
+  if (focus === 'search' && !S.host && !S.item) { if (S.view !== 'events' && S.view !== 'country') refreshRows(); return }
+  const kids = S.host ? siteView() : S.item ? itemView() : S.view === 'country' ? countryView() : S.view === 'network' ? network() : S.view === 'events' ? eventsView() : sitesView()
   $('page').replaceChildren(...kids.filter(Boolean))
-  document.title = (S.host || VIEWS.find(v => v[0] === S.view)[1]) + ' · nscli'
+  document.title = (S.host || S.item && S.sig?.item.name || VIEWS.find(v => v[0] === S.view)[1]) + ' · nscli'
   scrollTo(0, y)
 }
 const go = where => { if (location.hash === '#' + where) route(); else location.hash = where }
 function route() {
-  const where = decodeURIComponent(location.hash.slice(1)), before = S.view + S.host
-  if (where.startsWith('site/')) { S.host = where.slice(5); if (S.view === 'network') S.view = 'sites' }
+  const where = decodeURIComponent(location.hash.slice(1)), before = S.view + S.host + S.item
+  const from = S.view
+  S.host = S.item = ''
+  if (where.startsWith('site/')) { S.host = where.slice(5); if (S.view === 'network' || S.view === 'country') S.view = 'sites' }
+  else if (where.startsWith('item/')) { S.item = where.slice(5); if (S.view !== 'events') S.view = 'country' }
   else {
-    S.host = ''
     const v = where.split('/')[0]
     const next = VIEWS.some(x => x[0] === v) ? v : 'network'
-    if (next !== S.view) { S.cur = 0; S.picked.clear(); if (next === 'events' || S.view === 'events') S.q = '' }
+    if (next !== S.view) { S.cur = 0; S.picked.clear(); S.q = '' }
     S.view = next
   }
+  if (from !== S.view && where.includes('/')) S.q = ''
   $('dialog').close()
-  if (before !== S.view + S.host) scrollTo(0, 0)
+  if (before !== S.view + S.host + S.item) scrollTo(0, 0)
   draw()
   load()
   if (where.endsWith('/help')) help()
 }
 
 function move(to) {
-  const rows = [...document.querySelectorAll('.site:not(.head), .event')]
+  const rows = [...document.querySelectorAll('.site:not(.head), .event, .columns .thing')]
   if (!rows.length) return
   S.cur = Math.max(0, Math.min(rows.length - 1, to(rows.length)))
   rows.forEach((r, i) => r.classList.toggle('cur', i === S.cur))
@@ -567,26 +680,32 @@ addEventListener('keydown', e => {
   if (e.target.matches('input:not([type=checkbox]), select')) { if (e.key === 'Escape' || e.key === 'Enter') e.target.blur(); return }
   // the key's place on the board, so they work on a Persian layout too
   const key = /^(Key|Digit)/.test(e.code) ? (e.shiftKey ? e.code.at(-1) : e.code.at(-1).toLowerCase()) : e.code === 'Slash' && !e.shiftKey ? '/' : e.key
-  const list = !S.host && S.view !== 'network', g = S.g
+  const list = !S.host && !S.item && S.view !== 'network', plain = S.view === 'events' || S.view === 'country', g = S.g
   S.g = key === 'g'
   const site = () => shown()[S.cur]?.host
   const i = RANGES.findIndex(r => r[0] === S.range)
   const acts = {
-    1: () => go('network'), 2: () => go('sites'), 3: () => go('servers'), 4: () => go('events'),
+    1: () => go('network'), 2: () => go('country'), 3: () => go('sites'), 4: () => go('servers'), 5: () => go('events'),
     d: () => setRange(RANGES[(i + 1) % RANGES.length][0]), D: () => setRange(RANGES[(i + RANGES.length - 1) % RANGES.length][0]),
     r: () => S.host ? check(S.host) : load(), t: () => theme(true), '?': help,
     j: () => list ? move(() => S.cur + 1) : scrollBy(0, 80), k: () => list ? move(() => S.cur - 1) : scrollBy(0, -80),
     G: () => list ? move(n => n - 1) : scrollTo(0, document.body.scrollHeight), g: () => g && (list ? move(() => 0) : scrollTo(0, 0)),
-    '/': () => $('search')?.focus(), Escape: () => S.host && go(S.view), L: () => S.host && measure(S.host),
-    a: () => list && S.view !== 'events' && addSites(S.view === 'servers'),
+    '/': () => $('search')?.focus(), Escape: () => (S.host || S.item) && go(S.view), I: () => S.host && look(S.host), L: () => S.host && measure(S.host),
+    a: () => list && !plain && addSites(S.view === 'servers'),
   }
-  if (list && e.key === 'Enter' && !e.target.matches('button, a, summary')) { const x = S.view === 'events' ? S.events[S.cur]?.site : site(); if (x) go('site/' + x); return }
-  if (list && e.key === ' ' && S.view !== 'events' && !e.target.matches('button, a')) { e.preventDefault(); const x = site(); if (x) { S.picked.has(x) ? S.picked.delete(x) : S.picked.add(x); S.cur++; refreshRows() } return }
+  if (list && e.key === 'Enter' && !e.target.matches('button, a, summary')) {
+    if (S.view === 'country') { const x = document.querySelector('.thing.cur')?.getAttribute('href'); if (x) go(x.slice(1)) }
+    else if (S.view === 'events') { const x = S.events[S.cur], to = x && target(x); if (to) go(to) }
+    else if (site()) go('site/' + site())
+    return
+  }
+  if (list && e.key === ' ' && !plain && !e.target.matches('button, a')) { e.preventDefault(); const x = site(); if (x) { S.picked.has(x) ? S.picked.delete(x) : S.picked.add(x); S.cur++; refreshRows() } return }
   const f = acts[key]
   if (f) { e.preventDefault(); f() }
 })
 $('dialog').addEventListener('click', e => { if (e.target === $('dialog')) $('dialog').close() })
 addEventListener('hashchange', route)
+setInterval(() => { if (S.host && S.site?.looking && !S.out) load(true) }, 4000)
 setInterval(() => { if (!document.hidden && !S.out && !$('dialog').open && !S.picked.size) load(true) }, 30000)
 theme()
 route()

@@ -4,7 +4,6 @@ package text
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/hamwynp/nscli/internal/engine"
 	"github.com/hamwynp/nscli/internal/model"
@@ -126,23 +125,6 @@ func Limits(l model.Limits, now int64) []Group {
 		}
 		return Bytes(n)
 	}
-	until := func(t int64) string {
-		if t == 0 {
-			return ""
-		}
-		days := (t - now) / 86400
-		if t < now {
-			return time.Unix(t, 0).Format("2006-01-02") + ", over"
-		}
-		return fmt.Sprintf("%s, %d days", time.Unix(t, 0).Format("2006-01-02"), days)
-	}
-	list := func(l []string) string {
-		if len(l) > 6 {
-			return strings.Join(l[:6], ", ") + fmt.Sprintf(" and %d more", len(l)-6)
-		}
-		return strings.Join(l, ", ")
-	}
-
 	if l.Full {
 		rate := num(l.MaxRate, " per second", l.RateCap)
 		if l.RateNote != "" {
@@ -208,23 +190,23 @@ func Limits(l model.Limits, now int64) []Group {
 		}
 		end("Web")
 	}
-	add("Ends", until(l.CertExpires))
+	add("Ends", until(l.CertExpires, now))
 	add("Problem", l.CertProblem)
 	add("From", l.CertIssuer)
-	add("For", list(l.CertNames))
-	add("TLS", list(l.TLSVersions))
+	add("For", list(l.CertNames, 6))
+	add("TLS", list(l.TLSVersions, 6))
 	end("Certificate")
 	if l.Domain != "" {
 		add("Name", l.Domain)
-		add("Registered until", until(l.DomainUntil))
+		add("Registered until", until(l.DomainUntil, now))
 		add("Registrar", l.Registrar)
-		add("Name servers", list(l.NS))
-		add("Addresses", list(append(append([]string{}, l.A...), l.AAAA...)))
+		add("Name servers", list(l.NS, 6))
+		add("Addresses", list(append(append([]string{}, l.A...), l.AAAA...), 6))
 		if l.TTL > 0 {
 			add("Kept by DNS for", Span(int64(l.TTL)))
 		}
 		if len(l.MX) > 0 {
-			add("Mail", list(l.MX))
+			add("Mail", list(l.MX, 6))
 			var have []string
 			if l.SPF {
 				have = append(have, "SPF")

@@ -27,7 +27,16 @@ history has no holes when your laptop sleeps or sits behind a VPN.
 - **The connection**: reference servers abroad and at home every 30 seconds. Online, limited,
   national network only, or offline, with every interruption and how long it lasted.
 - **What gets through**: honest DNS, DNS abroad, DNS over HTTPS and TLS, HTTP/3, SSH, mail, calls
-  (STUN), NTP, ping and IPv6, each with its own history.
+  (STUN), notifications, NTP, ping and IPv6, straight connections to Telegram, WhatsApp, Signal and
+  Tor, each with its own history.
+- **The whole country**: how much of it the world can reach, every large provider, the carriers that
+  take its traffic abroad and their shares, the routes out router by router, the distance to 17
+  places, 25 clouds and services, messaging apps as volunteers see them, what 14 DNS servers answer,
+  root servers and ports. Each is compared with its own usual value, so what is odd stands out.
+- **Everything about a site**: who hosts it and where, its registration, certificates, DNS records,
+  what each DNS server says about it, redirects, timings, headers, protection, the sites it loads
+  parts from, the way there, other names of the domain, blocking on other providers day by day, and
+  when its host, certificate or DNS changed.
 - **Sites, and why they fail**: false DNS answers, connections cut when they name the site, block
   pages, sites that refuse your country, or plain faults. A change counts after it was seen twice.
 - **A list to start with**: about 400 sites in groups (social, messaging, AI, dev, news and so on),
@@ -35,6 +44,7 @@ history has no holes when your laptop sleeps or sits behind a VPN.
 - **Limits of your servers and domains**: requests per second, connections at once, largest upload,
   header and packet, fastest ping, open ports, TLS versions, and when the certificate and the domain
   run out. You hear about it when one of them changes.
+- **Notifications** on the desktop when something important changes: `nscli watch on`.
 - **Speed** at home and abroad, and your public address and provider.
 - **History**: an hour to a year, and a list of everything that changed, with Shamsi dates in the panel.
 - **From anywhere you have SSH**: `nscli connect my-server`, and all three programs show the
@@ -47,6 +57,14 @@ history has no holes when your laptop sleeps or sits behind a VPN.
   </tr>
   <tr>
     <td colspan="2" align="center">The web panel</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/panel-country.png" alt="The whole country"></td>
+    <td><img src="docs/screenshots/panel-site.png" alt="Everything about a site"></td>
+  </tr>
+  <tr>
+    <td align="center">The whole country</td>
+    <td align="center">Everything about a site</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/tui-sites.png" alt="Sites in nstui"></td>
@@ -100,8 +118,11 @@ browser warns the first time. If the server has a firewall, open TCP port 5151 i
 | Command | |
 |---|---|
 | `nscli status` | How the internet is now |
+| `nscli country [section]` | Providers, ways out, DNS, clouds, apps |
 | `nscli sites [search]` | The watched sites |
-| `nscli events [search]` | What changed, and when |
+| `nscli site <host>` | Everything that can be found out about a site, listed or not |
+| `nscli events [search]` | What changed, and when; `--important`, `--all` |
+| `nscli watch [on\|off]` | Say so, or notify, when something important changes |
 | `nscli add`, `remove`, `group`, `mine` | Change the list (`-` reads names from a file or pipe) |
 | `nscli check <site>` | Look at a site now, step by step |
 | `nscli limits <site>` | Measure a server's limits now |
@@ -115,7 +136,7 @@ browser warns the first time. If the server has a firewall, open TCP port 5151 i
 
 | Key | |
 |---|---|
-| `1` `2` `3` `4` | Network, sites, servers, events |
+| `1` to `5` | Network, country, sites, servers, events |
 | `j` `k`, `Ctrl+D` `Ctrl+U`, `gg` `G` | Move |
 | `Enter` / `Esc` | Open, back |
 | `/` | Search |
@@ -124,7 +145,7 @@ browser warns the first time. If the server has a firewall, open TCP port 5151 i
 | `f`, `s` | Filter, sort |
 | `v`, `Space` | Select |
 | `a`, `x`, `y`, `m` | Add, remove, put in a group, mark as your own |
-| `r`, `L` | Check now, measure the limits |
+| `r`, `I`, `L` | Check now, find out everything again, measure the limits |
 | `?` | All keys |
 
 The panel uses the same ones, and they work on non-Latin keyboard layouts too.
@@ -142,11 +163,24 @@ panel ─┘                                            │
   HTTPS gives a real one.
 - **Cut by name** means the secure connection dies with the site's name in it, while the same server
   answers to another name.
+- **Put in on the way** is a false DNS answer that arrives much sooner than that server could reply.
+- A value counts as odd or bad against its own middle of the last 30 days, and only when two
+  measurements agree.
 - Everything is in `~/.nscli`: `history.db` and `config.json` (how often to measure, how long to
   keep single checks; hourly numbers stay for good). Lists and history from before version 1 are
   taken over on the first start, and the old files are left alone.
 - The daemon's socket belongs to your user only. The panel on the network needs its password, and
   slows down guessing.
+
+### Who is asked
+
+Besides the sites themselves, the daemon asks public services that need no account: RIPEstat for
+routes, [IODA](https://ioda.inetintel.cc.gatech.edu) for outages, [OONI](https://ooni.org) for
+volunteers' tests, and Team Cymru's DNS for who owns the networks that the listed sites are on (the
+block of 256 addresses, not the site). When you open a site's page, its domain is also looked up at
+the registry, at Cert Spotter or crt.sh, and at OONI, at most once a day. They see the daemon's
+address, like any website does. `"publicRecords": false` in `config.json` switches all of this off,
+and with it the parts of the country view that are seen from outside.
 
 ## Development
 

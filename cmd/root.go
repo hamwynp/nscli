@@ -78,7 +78,7 @@ func init() {
 	f.BoolVar(&asJSON, "json", false, "print JSON")
 	f.BoolVar(&opts.Local, "local", false, "use this machine's daemon, not the connected one")
 	f.BoolVar(&opts.Demo, "demo", false, "made-up data, no daemon")
-	rootCmd.AddCommand(statusCmd, sitesCmd, addCmd, removeCmd, groupCmd, mineCmd, checkCmd, limitsCmd, eventsCmd,
+	rootCmd.AddCommand(statusCmd, countryCmd, sitesCmd, siteCmd, watchCmd, addCmd, removeCmd, groupCmd, mineCmd, checkCmd, limitsCmd, eventsCmd,
 		panelCmd, connectCmd, serveCmd, bridgeCmd, passwdCmd, serviceCmd)
 
 	// how it was called before version 1

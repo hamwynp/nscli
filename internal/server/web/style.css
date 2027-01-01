@@ -51,8 +51,8 @@ main.stale { opacity: .6; }
 /* a status is a shape and a word as well as a colour */
 .st { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .st svg { width: 10px; height: 10px; flex: none; fill: var(--c); }
-.open, .online { --c: var(--open); } .refused, .limited { --c: var(--refused); }
-.filtered, .national { --c: var(--filtered); } .unreachable, .offline { --c: var(--unreachable); } .none { --c: var(--sub); }
+.open, .online, .good { --c: var(--open); } .refused, .limited, .odd { --c: var(--refused); }
+.filtered, .national { --c: var(--filtered); } .unreachable, .offline, .bad { --c: var(--unreachable); } .none { --c: var(--sub); }
 h1 .st svg { width: 18px; height: 18px; }
 
 .strip { height: 14px; border-radius: 4px; background: var(--hover); min-width: 60px; }
@@ -70,6 +70,19 @@ td { padding: 5px 12px 5px 0; border-top: 1px solid var(--line); vertical-align:
 .scroll { max-height: 320px; overflow: auto; }
 .kv { display: grid; grid-template-columns: minmax(110px, 32%) 1fr; gap: 6px 16px; overflow-wrap: anywhere; }
 .kv dt { color: var(--sub); }
+
+.kv dt { min-width: 0; } .kv dt .st { white-space: normal; align-items: baseline; }
+.kv.thin { grid-template-columns: minmax(84px, 26%) 1fr; }
+.small { font-size: 12px; }
+.columns { columns: 2 420px; column-gap: 16px; }
+.columns > * { break-inside: avoid; margin-bottom: 16px; }
+.thing { display: grid; grid-template-columns: 10px minmax(0, 1fr) 120px 124px; gap: 10px; align-items: center; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; color: inherit; text-decoration: none; }
+.thing:hover, .thing.cur { background: var(--hover); }
+.thing.news { grid-template-columns: 10px minmax(0, 1fr) minmax(0, 1.4fr) 70px; }
+.what { min-width: 0; display: grid; }
+.what .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trend { width: 120px; height: 24px; stroke: var(--accent); }
+.trend.odd, .trend.bad { stroke: var(--c); }
 
 .seg-bar { display: flex; gap: 2px; height: 12px; margin: 6px 0 8px; }
 .seg-bar i { background: var(--c); border-radius: 3px; min-width: 3px; }
@@ -115,6 +128,8 @@ kbd { flex: 0 0 96px; color: var(--accent); font: 12px/1.7 ui-monospace, monospa
   .site { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; contain-intrinsic-height: 52px; }
   .site.head, .site .pick, .site .up, .site .detail { display: none; }
   .site .strip { order: 5; }
+  .thing, .thing.news { grid-template-columns: 10px minmax(0, 1fr) auto; }
+  .thing .trend, .thing.news > :nth-child(3) { display: none; }
   .site .ms { order: 6; text-align: right; }
 }
 @media (prefers-reduced-motion: no-preference) { main { transition: opacity .15s; } }

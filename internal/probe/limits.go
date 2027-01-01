@@ -200,21 +200,26 @@ func Whois(ctx context.Context, domain string) (until int64, registrar string) {
 
 func parseWhois(text string) (until int64, registrar string) {
 	if m := expiryRe.FindStringSubmatch(text); m != nil {
-		for _, f := range dateForms {
-			v := m[1]
-			if len(v) > len(f) && !strings.Contains(f, "Z07") {
-				v = v[:len(f)]
-			}
-			if t, err := time.Parse(f, v); err == nil {
-				until = t.Unix()
-				break
-			}
-		}
+		until = parseDate(m[1])
 	}
 	if m := registrarRe.FindStringSubmatch(text); m != nil {
 		registrar = m[1]
 	}
 	return until, registrar
+}
+
+// parseDate reads any of the forms registries write dates in, or returns 0.
+func parseDate(s string) int64 {
+	for _, f := range dateForms {
+		v := s
+		if len(v) > len(f) && !strings.Contains(f, "Z07") {
+			v = v[:len(f)]
+		}
+		if t, err := time.Parse(f, v); err == nil {
+			return t.Unix()
+		}
+	}
+	return 0
 }
 
 func whoisAsk(ctx context.Context, server, q string) string {
@@ -345,10 +350,7 @@ func tlsLimits(ctx context.Context, ips []netip.Addr, port int, host string, l *
 			st := tc.ConnectionState()
 			cert := st.PeerCertificates[0]
 			l.CertExpires, l.CertNames = cert.NotAfter.Unix(), cert.DNSNames
-			l.CertIssuer = cert.Issuer.CommonName
-			if len(cert.Issuer.Organization) > 0 {
-				l.CertIssuer = cert.Issuer.Organization[0]
-			}
+			l.CertIssuer = issuer(cert)
 			l.CertProblem = certProblem(st, host)
 		}
 		c.Close()
@@ -574,6 +576,6 @@ func tryPlain(ctx context.Context, ips []netip.Addr, port int, host string) (int
 		return 0, err
 	}
 	defer c.Close()
-	code, _, _, err := get(c, host)
-	return code, err
+	a, err := get(c, host)
+	return a.code, err
 }

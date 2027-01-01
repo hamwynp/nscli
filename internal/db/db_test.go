@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -191,9 +193,9 @@ func TestEventsPaging(t *testing.T) {
 	for i := range int64(10) {
 		must(t, d.AddEvent(model.Event{At: i, Kind: "net", Text: "Line 100%"}))
 	}
-	a, err := d.Events("", "", "line 100%", 0, 4)
+	a, err := d.Events(Filter{Q: "line 100%", Limit: 4})
 	must(t, err)
-	b, err := d.Events("net", "", "", a[3].ID, 100)
+	b, err := d.Events(Filter{Kind: "net", Before: a[3].ID, Limit: 100})
 	must(t, err)
 	if len(a) != 4 || a[0].At != 9 || len(b) != 6 {
 		t.Error(len(a), len(b))
@@ -213,5 +215,95 @@ func TestLegacy(t *testing.T) {
 	}
 	if sites, _, _ = d.ImportLegacy(dir, now); sites != 0 {
 		t.Error("it should happen once")
+	}
+}
+
+func TestUpgradeFromOneZero(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "h.db")
+	w, err := sql.Open("sqlite", "file:"+p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE TABLE sites (id INTEGER PRIMARY KEY, host TEXT UNIQUE NOT NULL, mine INT NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT '', layers TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '',
+			since INT NOT NULL DEFAULT 0, checked INT NOT NULL DEFAULT 0, ips TEXT NOT NULL DEFAULT '', ok INT NOT NULL DEFAULT 0, rtt REAL NOT NULL DEFAULT 0, report TEXT NOT NULL DEFAULT '')`,
+		`CREATE TABLE events (id INTEGER PRIMARY KEY, ts INT, kind TEXT, site TEXT, was TEXT, now TEXT, text TEXT)`,
+		`INSERT INTO sites (host, status) VALUES ('a.com', 'open')`,
+		`INSERT INTO events (ts, kind, site, was, now, text) VALUES (1, 'net', '', '', '', 'x'), (2, 'site', 'a.com', '', '', 'y')`,
+	} {
+		if _, err := w.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Close()
+	for range 2 { // opening it a second time changes nothing
+		d, err := Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l, err := d.Sites(); err != nil || len(l) != 1 || l[0].Status != "open" {
+			t.Error("sites:", l, err)
+		}
+		if l, err := d.Events(Filter{Level: model.Important, Limit: 9}); err != nil || len(l) != 1 || l[0].Text != "x" {
+			t.Error("only the connection's event is an important one:", l, err)
+		}
+		d.Close()
+	}
+}
+
+func TestItems(t *testing.T) {
+	d := open(t)
+	var ps []model.Point
+	for i := range int64(100) {
+		ps = append(ps, model.Point{T: now - i*600, V: 50 + float64(i%3)})
+	}
+	if err := errors.Join(d.AddPoints("dns.x", "dns", ps), d.AddPoints("dns.x/up", "", ps[:3]), d.SaveItem(model.Item{ID: "dns.x", Group: "dns", Name: "X", Value: 50})); err != nil {
+		t.Fatal(err)
+	}
+	if v, n, err := d.Usual("dns.x", now); err != nil || v != 51 || n != 99 {
+		t.Error("usual:", v, n, err)
+	}
+	l, err := d.Items(now)
+	if err != nil || len(l) != 1 || l[0].Name != "X" || l[0].Line[SparkSlots-1] < 50 || l[0].Line[0] != -1 {
+		t.Error("the sides aren't things of their own:", l, err)
+	}
+	if p, err := d.Points("dns.x", model.RangeByID("hour"), now); err != nil || len(p) != 6 {
+		t.Error("points of an hour:", p, err)
+	}
+	if err := d.Prune(now-3600*5, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, _ := d.Usual("dns.x", now+1); n < 35 || n > 50 {
+		t.Error("old values should be thinned out to one an hour, there are", n)
+	}
+	if err := d.RemoveItem("dns.x"); err != nil {
+		t.Fatal(err)
+	}
+	if it, err := d.Item("dns.x"); it != nil || err != nil {
+		t.Error("still there:", it, err)
+	}
+}
+
+func TestFacts(t *testing.T) {
+	d := open(t)
+	for i, x := range []struct{ value, before string }{{"A", ""}, {"A", ""}, {"", ""}, {"B", "A"}, {"A", ""}, {"B", ""}, {"C", "B"}} {
+		if got, err := d.Fact(1, "issuer", x.value, now+int64(i)); err != nil || got != x.before {
+			t.Errorf("step %d: %q after %q, %v", i, got, x.before, err)
+		}
+	}
+	if got, _ := d.Fact(1, "issuer", "A", now+40*86400); got != "C" {
+		t.Errorf("after a month it is news again, got %q", got)
+	}
+}
+
+func TestFoldCountry(t *testing.T) {
+	var l []model.Event
+	for _, n := range []string{"A", "B", "C", "D", "E"} {
+		l = append(l, model.Event{At: 100, Kind: "country", Site: "hosting." + n, From: "good", To: "bad", Level: 1, Text: n + ": no answer"})
+	}
+	l = append(l, model.Event{At: 100, Kind: "country", Site: "dns.A", From: "good", To: "bad", Text: "A: no answer"})
+	f := Fold(l)
+	if len(f) != 2 || len(f[0].Hosts) != 5 || f[0].Level != model.Important || f[0].Hosts[1] != "B" || f[1].Hosts != nil {
+		t.Errorf("%+v", f)
 	}
 }

@@ -13,8 +13,16 @@
 - [x] Takes over lists and history from before version 1
 - [x] `--demo`, `--json`, tests, CI, draft releases on tags
 
+## v1.1 - "the whole country, and everything about a site"
+- [x] Country view: seen from abroad, providers, carriers, ways out, distances, clouds, apps, DNS servers, root servers, ports
+- [x] Every value judged against its usual one; two measurements before a change counts
+- [x] Everything about a site, and events when its host, certificate, DNS, mail or registrar changes
+- [x] Five more protocols: notifications, Telegram, WhatsApp, Signal, Tor
+- [x] Important, normal and small changes; desktop notifications for the important ones
+- [x] Old history files are taken over as they are
+
 ## Next
-- Notifications (desktop, or a webhook) when the connection changes or a certificate is about to end
+- A webhook for changes, and a notice before a certificate or domain ends
 - Several daemons side by side, to compare providers or cities
 - Export a time range as CSV
 - Domestic references for more countries; only Iran has them so far

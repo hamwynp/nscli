@@ -40,6 +40,12 @@ type Report struct {
 	RTT    float64  `json:"rtt,omitempty"` // TCP connect, ms
 	IPs    []string `json:"ips,omitempty"`
 	Steps  []Step   `json:"steps"`
+
+	Server    string `json:"server,omitempty"` // the software it says it runs
+	To        string `json:"to,omitempty"`     // where it sends visitors
+	Issuer    string `json:"issuer,omitempty"` // who signed its certificate
+	CertUntil int64  `json:"certUntil,omitempty"`
+	Trust     string `json:"trust,omitempty"` // what is wrong with the certificate
 }
 
 // Site is one row of the sites list.
@@ -55,6 +61,8 @@ type Site struct {
 	Since    int64    `json:"since,omitempty"`
 	Checked  int64    `json:"checked,omitempty"`
 	IPs      []string `json:"-"`
+	AS       int      `json:"as,omitempty"`
+	Owner    string   `json:"owner,omitempty"` // whose network it is on
 	OK       bool     `json:"ok"`
 	RTT      float64  `json:"rtt,omitempty"`
 	Uptime   float64  `json:"uptime"` // last 24 h, percent; -1 without data
@@ -132,11 +140,13 @@ type Census struct {
 type Event struct {
 	ID   int64  `json:"id"`
 	At   int64  `json:"at"`
-	Kind string `json:"kind"` // net, site, proto, speed, address, limits, monitor
-	Site string `json:"site,omitempty"`
-	From string `json:"from,omitempty"`
-	To   string `json:"to,omitempty"`
-	Text string `json:"text"`
+	Kind string `json:"kind"` // net, country, site, about, proto, address, limits, monitor
+	// Level is Minor, Normal or Important.
+	Level int    `json:"level"`
+	Site  string `json:"site,omitempty"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Text  string `json:"text"`
 	// Hosts is set when many sites changed the same way at once.
 	Hosts []string `json:"hosts,omitempty"`
 }
@@ -237,6 +247,11 @@ type SiteDetail struct {
 	Limits  *Limits  `json:"limits,omitempty"`
 	Past    []Limits `json:"past,omitempty"` // earlier limits, newest first
 	Busy    bool     `json:"busy,omitempty"` // limits are being measured
+	Dossier *Dossier `json:"dossier,omitempty"`
+	Sheets  []Sheet  `json:"sheets,omitempty"`  // the dossier in words
+	Looking bool     `json:"looking,omitempty"` // it is being put together
+	Near    []Site   `json:"near,omitempty"`    // other watched sites on the same network
+	Events  []Event  `json:"events"`
 }
 
 // Range is a time window and how finely it is cut.

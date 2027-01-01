@@ -39,12 +39,18 @@ type Engine struct {
 	measure func(ctx context.Context, host string, load bool, say func(string)) (model.Limits, error)
 	now     func() int64
 
+	lookup      func(ctx context.Context, ip netip.Addr) (probe.Network, error)
+	investigate func(ctx context.Context, host, country string, known []netip.Addr, public bool) model.Dossier
+	owners      owners
+
 	mu      sync.Mutex
 	plan    map[string]*plan
 	net     string // the current state of the connection
 	maybe   string // a different one, seen once
 	country string
-	busy    map[string]bool // limits being measured
+	busy    map[string]bool   // limits being measured
+	looking map[string]bool   // dossiers being put together
+	unsure  map[string]string // new states of country items, seen once
 }
 
 // plan is what the engine remembers about one site between checks.
@@ -58,7 +64,7 @@ type plan struct {
 func New(d *db.DB, cfg config.Config) *Engine {
 	return &Engine{DB: d, cfg: cfg, check: probe.CheckSite, quick: probe.QuickSite, measure: probe.MeasureLimits,
 		now: func() int64 { return time.Now().Unix() }, plan: map[string]*plan{}, busy: map[string]bool{},
-		country: d.Meta("country")}
+		country: d.Meta("country"), lookup: probe.NetworkOf, investigate: probe.Investigate, looking: map[string]bool{}, unsure: map[string]string{}}
 }
 
 // Country is the configured one, or what Cloudflare said.
@@ -99,7 +105,7 @@ func (e *Engine) Run(ctx context.Context) {
 		if gap := e.now() - last.At; gap > max(300, int64(e.cfg.PulseSeconds)*5) {
 			_ = e.DB.StopNet(last.At)
 			e.net = ""
-			e.event(model.Event{At: e.now(), Kind: "monitor", Text: "The monitor was off for " + Span(gap)})
+			e.event(model.Event{At: e.now(), Kind: "monitor", Level: model.Normal, Text: "The monitor was off for " + Span(gap)})
 		}
 	}
 	e.whereAmI(ctx)
@@ -135,6 +141,9 @@ func (e *Engine) Run(ctx context.Context) {
 	every(15*time.Minute, false, e.census)
 	every(5*time.Minute, false, e.limits)
 	every(time.Hour, false, e.whereAmI)
+	for _, g := range probe.Groups {
+		every(g.Every, e.stale("section:"+g.ID, int64(g.Every.Seconds())), func(ctx context.Context) { e.section(ctx, g) })
+	}
 	every(12*time.Hour, true, func(context.Context) {
 		now := e.now()
 		if err := e.DB.Prune(now-int64(e.cfg.KeepDays)*86400, now-365*86400); err != nil {
@@ -215,7 +224,7 @@ func (e *Engine) whereAmI(ctx context.Context) {
 	save("address", e.DB.SetMeta("address", address))
 	save("operator", e.DB.SetMeta("operator", op))
 	if before != "" && before != address {
-		e.event(model.Event{At: e.now(), Kind: "address", From: before, To: address, Text: "The public address changed from " + before + " to " + address + " (" + op + ")"})
+		e.event(model.Event{At: e.now(), Kind: "address", Level: model.Normal, From: before, To: address, Text: "The public address changed from " + before + " to " + address + " (" + op + ")"})
 	}
 }
 
@@ -276,7 +285,7 @@ func (e *Engine) takePulse(p model.Pulse) (unsure bool) {
 	e.mu.Unlock()
 	save("state", e.DB.StartNet(p.At, p.State))
 	if was != "" {
-		e.event(model.Event{At: p.At, Kind: "net", From: was, To: p.State, Text: netText(p)})
+		e.event(model.Event{At: p.At, Kind: "net", Level: model.Important, From: was, To: p.State, Text: netText(p)})
 	}
 	return false
 }
@@ -343,7 +352,7 @@ func (e *Engine) takeProto(r model.Proto) {
 	if !r.OK {
 		text = r.Name + " stopped working: " + r.Detail
 	}
-	e.event(model.Event{At: r.At, Kind: "proto", Site: "", From: said, To: word, Text: text})
+	e.event(model.Event{At: r.At, Kind: "proto", Level: model.Important, From: said, To: word, Text: text})
 }
 
 func (e *Engine) speed(ctx context.Context) {
@@ -452,6 +461,7 @@ func (e *Engine) sites(ctx context.Context) {
 				if ctx.Err() == nil && !e.offline() {
 					_, err := e.take(j.s, r)
 					save(j.s.Host, err)
+					e.notice(ctx, j.s, r)
 				}
 				return
 			}
@@ -521,7 +531,11 @@ func (e *Engine) take(s model.Site, r model.Report) (model.Report, error) {
 		return r, err
 	}
 	if changed && s.Status != "" {
-		e.event(model.Event{At: r.At, Kind: "site", Site: s.Host, From: s.Status, To: r.Status, Text: s.Host + " went from " + s.Status + " to " + r.Status + ": " + r.Detail})
+		level := model.Normal
+		if s.Mine {
+			level = model.Important
+		}
+		e.event(model.Event{At: r.At, Kind: "site", Level: level, Site: s.Host, From: s.Status, To: r.Status, Text: s.Host + " went from " + s.Status + " to " + r.Status + ": " + r.Detail})
 	}
 	return r, nil
 }
@@ -555,6 +569,7 @@ func (e *Engine) Check(ctx context.Context, host string) (model.Report, error) {
 	if ctx.Err() != nil {
 		return r, ctx.Err()
 	}
+	e.notice(ctx, s, r)
 	return e.take(s, r)
 }
 
@@ -606,6 +621,7 @@ func (e *Engine) limits(ctx context.Context) {
 		if !s.Mine || ctx.Err() != nil {
 			continue
 		}
+		e.Wake(s.Host, e.DB.Dossier(s.ID))
 		last, err := e.DB.Limits(s.ID, 1)
 		if err != nil || len(last) > 0 && e.now()-last[0].At < int64(e.cfg.LimitsHours)*3600 {
 			continue
@@ -652,7 +668,7 @@ func (e *Engine) Measure(ctx context.Context, host string) (model.Limits, error)
 	}
 	if len(before) > 0 && s.Mine {
 		for _, text := range Changes(before[0], l) {
-			e.event(model.Event{At: l.At, Kind: "limits", Site: host, Text: host + ": " + text})
+			e.event(model.Event{At: l.At, Kind: "limits", Level: model.Normal, Site: host, Text: host + ": " + text})
 		}
 	}
 	return l, nil

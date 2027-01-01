@@ -3,10 +3,13 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,16 +20,41 @@ import (
 	"github.com/hamwynp/nscli/internal/model"
 )
 
+// Filling the made-up history takes a while, so it is done once and copied.
+var demoFile = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "nscli-test")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	p := filepath.Join(dir, "h.db")
+	d, err := db.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	err = demo.Fill(d, time.Now().Unix())
+	d.Close()
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(p)
+})
+
 func demoServer(t *testing.T) *Server {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "h.db"))
+	data, err := demoFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "h.db")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if err := demo.Fill(d, time.Now().Unix()); err != nil {
-		t.Fatal(err)
-	}
 	cfg := config.Default()
 	return New(d, engine.New(d, cfg), cfg, true)
 }
@@ -60,7 +88,7 @@ func TestAPI(t *testing.T) {
 	for _, r := range model.Ranges {
 		var o model.Overview
 		get("/api/overview?range="+r.ID, &o)
-		if o.Pulse.State != model.Online || len(o.Protos) != 14 || len(o.Mine) != 2 || o.Counts["domestic"][model.Open] == 0 || int64(len(o.Buckets)) != r.Len/r.Step {
+		if o.Pulse.State != model.Online || len(o.Protos) != 19 || len(o.Mine) != 2 || o.Counts["domestic"][model.Open] == 0 || int64(len(o.Buckets)) != r.Len/r.Step {
 			t.Errorf("%s: %+v", r.ID, o)
 		}
 		var sum int64
@@ -82,6 +110,38 @@ func TestAPI(t *testing.T) {
 	get("/api/events?kind=site", &p)
 	if len(p.Events) != 2 || len(p.Events[0].Hosts) != 2 {
 		t.Errorf("%+v", p.Events)
+	}
+	if d.Dossier == nil || len(d.Sheets) < 8 || len(d.Near) == 0 || len(d.Events) == 0 {
+		t.Errorf("%d sheets, %d near, %d events", len(d.Sheets), len(d.Near), len(d.Events))
+	}
+	var land model.Country
+	get("/api/country", &land)
+	if len(land.Groups) != 10 || len(land.Unusual) != 4 {
+		t.Errorf("%d groups, unusual: %+v", len(land.Groups), land.Unusual)
+	}
+	var sig model.Signal
+	get("/api/item?id=providers.64502&range=week", &sig)
+	if sig.Item.State != model.Bad || len(sig.Series) != 1 || len(sig.Series[0].Points) < 50 {
+		t.Errorf("%+v", sig)
+	}
+	if w := call(h, "GET", "/api/item?id=nothing", "", ""); w.Code != 404 {
+		t.Error(w.Code)
+	}
+	var top, small EventPage
+	get("/api/events?level=2", &top)
+	get("/api/events?level=0&kind=about", &small)
+	for _, e := range top.Events {
+		if e.Level != model.Important {
+			t.Errorf("not important: %+v", e)
+		}
+	}
+	if len(top.Events) == 0 || len(small.Events) != 1 {
+		t.Error(len(top.Events), len(small.Events))
+	}
+	var none EventPage
+	get(fmt.Sprintf("/api/events?after=%d", top.Last), &none)
+	if top.Last == 0 || len(none.Events) != 0 || none.Last < top.Last {
+		t.Error("after the last there is nothing:", top.Last, none)
 	}
 	if w := call(h, "GET", "/api/site?host=nobody.com", "", ""); w.Code != 404 {
 		t.Error(w.Code)

@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -14,7 +15,7 @@ import (
 // rows is how many list lines fit.
 func (a *app) rows() int {
 	used := 4 // tabs, a gap, and the bottom line with a gap
-	if a.view != events {
+	if a.view == sites || a.view == servers {
 		used++ // column names
 	}
 	if a.view == sites {
@@ -34,6 +35,10 @@ func (a *app) View() string {
 		body = a.window(a.helpPage(w))
 	case a.detail != "":
 		body = a.window(a.detailPage(w))
+	case a.item != "":
+		body = a.window(a.itemPage(w))
+	case a.view == country:
+		body = a.countryPage(w)
 	case a.view == network:
 		body = a.window(a.networkPage(w))
 	case a.view == events:
@@ -106,11 +111,11 @@ func (a *app) footer(w int) string {
 			l = accent.Render(" " + a.note)
 		case a.visual || len(a.picked) > 0:
 			l = accent.Render(" " + count(len(a.picked)))
-		case a.detail == "" && a.query[a.view] != "":
+		case a.detail == "" && a.item == "" && a.query[a.view] != "":
 			l = accent.Render(" / " + a.query[a.view])
 		}
 	}
-	if a.detail == "" && !a.help && a.view != network {
+	if a.detail == "" && a.item == "" && !a.help && a.view != network {
 		if n := a.length(); n > 0 {
 			r = sub.Render(fmt.Sprintf("%d / %d ", a.cursor[a.view]+1, n))
 		}
@@ -304,10 +309,14 @@ func (a *app) eventsPage(w int) []string {
 		}
 		to := e.To
 		switch e.To {
-		case "works":
+		case "works", model.Good:
 			to = model.Open
 		case "blocked":
 			to = model.Filtered
+		case model.Bad:
+			to = model.Unreachable
+		case model.Odd:
+			to = model.Refused
 		}
 		line := "  " + sub.Render(fit(when(e.At, now), 14)) + statusStyle(to).Render(statusMark(to)) + " " + txt
 		if i == a.cursor[events] {
@@ -393,6 +402,7 @@ func (a *app) detailPage(w int) []string {
 		out = append(append(append(out, left...), ""), right...)
 	}
 	out = append(out, "")
+	out = append(out, a.dossier(d, w)...)
 	if d.Limits == nil {
 		if d.Busy || a.busy[a.detail] == "measuring" {
 			out = append(out, head("Limits"), sub.Render(" measuring…"))
@@ -415,6 +425,262 @@ func (a *app) detailPage(w int) []string {
 	return out
 }
 
+// dossier shows the sheets, two next to each other where there is room.
+func (a *app) dossier(d *model.SiteDetail, w int) []string {
+	if d.Dossier == nil {
+		if d.Looking || a.busy[a.detail] != "" {
+			return []string{head("Everything else"), sub.Render(" looking…"), ""}
+		}
+		return nil
+	}
+	sheet := func(s model.Sheet, w int) []string {
+		out := []string{head(s.Title)}
+		nameW := 20
+		for _, r := range s.Rows {
+			nameW = min(max(nameW, lipgloss.Width(r.Name)+1), w/3, 34)
+		}
+		for _, r := range s.Rows {
+			mark, value := " ", r.Value
+			if r.State != "" {
+				mark = itemStyle(r.State).Render(itemMark(r.State))
+			}
+			room := w - nameW - 5
+			lines := wrap(value, room)
+			if len(lines) == 1 && r.Note != "" && lipgloss.Width(value)+2+lipgloss.Width(r.Note) <= room {
+				lines[0] += "  " + sub.Render(r.Note)
+			} else if r.Note != "" {
+				lines = lines[:min(len(lines), 8)]
+				for _, l := range wrap(r.Note, room) {
+					lines = append(lines, sub.Render(l))
+				}
+			}
+			for i, l := range lines {
+				if i == 0 {
+					out = append(out, " "+mark+" "+fit(r.Name, nameW)+" "+l)
+				} else if i < 12 {
+					out = append(out, strings.Repeat(" ", nameW+4)+l)
+				}
+			}
+		}
+		return append(out, "")
+	}
+	var out []string
+	if w < 130 {
+		for _, s := range d.Sheets {
+			out = append(out, sheet(s, w)...)
+		}
+	} else {
+		var l, r []string // the shorter side gets the next one
+		cw := (w - 3) / 2
+		for _, s := range d.Sheets {
+			if len(l) <= len(r) {
+				l = append(l, sheet(s, cw)...)
+			} else {
+				r = append(r, sheet(s, cw)...)
+			}
+		}
+		out = columns(w-1, 2, l, r)
+	}
+	if len(d.Near) > 0 {
+		var hosts []string
+		for _, s := range d.Near {
+			hosts = append(hosts, s.Host)
+		}
+		out = append(out, head(fmt.Sprintf("Also on %s's network", d.Site.Owner)))
+		for _, l := range wrap(strings.Join(hosts, "  "), w-3) {
+			out = append(out, " "+l)
+		}
+		out = append(out, "")
+	}
+	if len(d.Events) > 0 {
+		out = append(out, head("What changed"))
+		for i, e := range d.Events {
+			if i == 15 {
+				break
+			}
+			out = append(out, " "+sub.Render(fit(when(e.At, a.now().Unix()), 14))+e.Text)
+		}
+		out = append(out, "")
+	}
+	return out
+}
+
+// ---------- the country ----------
+
+func itemStyle(state string) lipgloss.Style {
+	switch state {
+	case model.Good:
+		return green
+	case model.Odd:
+		return yellow
+	case model.Bad:
+		return red
+	}
+	return sub
+}
+
+func itemMark(state string) string {
+	switch state {
+	case model.Good:
+		return "●"
+	case model.Odd:
+		return "▲"
+	case model.Bad:
+		return "○"
+	}
+	return "·"
+}
+
+func amount(it model.Item) string {
+	if it.Value <= 0 {
+		return "–"
+	}
+	return text.Amount(it.Value, it.Unit)
+}
+
+func (a *app) countryPage(w int) []string {
+	list := a.landRows()
+	switch {
+	case a.land == nil:
+		return []string{sub.Render("    …")}
+	case len(list) == 0 && len(a.land.Groups) > 0:
+		return []string{sub.Render("    Nothing here")}
+	case len(list) == 0:
+		return []string{sub.Render("    Nothing measured yet")}
+	}
+	nameW := min(max(w/4, 24), 36)
+	stripW := min(48, max(w-nameW-26, 0))
+	if w >= 110 {
+		stripW = min(48, w/5)
+	}
+	var out []string
+	for i := a.offset[country]; i < min(a.offset[country]+a.rows(), len(list)); i++ {
+		r := list[i]
+		line := "  " + title.Render(r.head)
+		if r.head == "" {
+			it := r.it
+			line = "    " + itemStyle(it.State).Render(itemMark(it.State)) + " " + fit(it.Name, nameW-1) + " " + fit(amount(it), 18) + valueStrip(it.Line, stripW)
+			if extra := w - nameW - 26 - stripW - 2; extra > 14 {
+				note := it.Detail
+				if note == "" {
+					note = it.Note
+				}
+				line += "  " + sub.Render(fit(note, extra))
+			}
+		}
+		if i == a.cursor[country] {
+			line = highlight(line, w)
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// valueStrip draws values between their own lowest and highest.
+func valueStrip(v []float64, w int) string {
+	lo, hi := math.Inf(1), 0.0
+	for _, x := range v {
+		if x >= 0 {
+			lo, hi = min(lo, x), max(hi, x)
+		}
+	}
+	// a wobble of a few percent isn't a mountain range
+	if mid, half := (lo+hi)/2, hi*0.2; hi-lo < 2*half {
+		lo, hi = mid-half, mid+half
+	}
+	blocks := []rune("▁▂▃▄▅▆▇█")
+	var out strings.Builder
+	spread(len(v), w, func(_, from, to int) {
+		sum, n := 0.0, 0
+		for _, x := range v[from:to] {
+			if x >= 0 {
+				sum, n = sum+x, n+1
+			}
+		}
+		if n == 0 {
+			out.WriteString(faint.Render("·"))
+			return
+		}
+		i := len(blocks) - 1
+		if hi > lo {
+			i = int((sum/float64(n) - lo) / (hi - lo) * float64(len(blocks)-1))
+		}
+		out.WriteString(accent.Render(string(blocks[max(i, 0)])))
+	})
+	return out.String()
+}
+
+func (a *app) itemPage(w int) []string {
+	g := a.sig
+	if g == nil {
+		return []string{sub.Render(" …")}
+	}
+	it, now, rng := g.Item, a.now().Unix(), model.RangeByID(g.Range)
+	line := " " + itemStyle(it.State).Bold(true).Render(itemMark(it.State)+" "+text.StateWord(it.State))
+	if it.Since > 0 {
+		line += sub.Render("  for " + text.Span(now-it.Since))
+	}
+	out := []string{sides(" "+title.Render(it.Name)+"  "+sub.Render(model.GroupName(it.Group)), sub.Render(rng.Label)+" ", w), line + "  " + it.Detail, ""}
+	if it.Value > 0 {
+		out = append(out, kv("Now", text.Amount(it.Value, it.Unit)))
+	}
+	if it.Usual > 0 {
+		out = append(out, kv("Usually", text.Amount(it.Usual, it.Unit)))
+	}
+	if it.Note != "" {
+		out = append(out, kv("About", it.Note))
+	}
+	out = append(out, kv("Measured", when(it.At, now)))
+	n := int(rng.Len / rng.Step)
+	first := (now/rng.Step - int64(n) + 1) * rng.Step
+	for _, x := range g.Series {
+		var gaps []int64
+		for k := 1; k < len(x.Points); k++ {
+			gaps = append(gaps, x.Points[k].T-x.Points[k-1].T)
+		}
+		slices.Sort(gaps)
+		every := rng.Step
+		if len(gaps) > 0 {
+			every = gaps[len(gaps)/2]
+		}
+		v := make([]float64, n)
+		for i := range v {
+			v[i] = math.NaN()
+		}
+		for k, p := range x.Points {
+			i := int((p.T - first) / rng.Step)
+			if i >= 0 && i < n {
+				v[i] = p.V
+			}
+			// some are measured less often than the graph has places: the value holds until the next one
+			if k > 0 && p.T-x.Points[k-1].T <= 4*every {
+				for j := max(int((x.Points[k-1].T-first)/rng.Step)+1, 0); j < min(i, n); j++ {
+					v[j] = x.Points[k-1].V
+				}
+			}
+		}
+		out = append(out, "", " "+bold.Render(x.Name)+"  "+sub.Render(x.Unit))
+		out = append(out, area(v, w-1, 6, 0, "", func(float64) lipgloss.Style { return accent })...)
+	}
+	if len(g.Series) > 0 {
+		out = append(out, timeAxis(rng, now, w-1))
+	}
+	if len(it.Hops) > 0 {
+		out = append(out, "", head("Router by router"))
+		for _, h := range it.Hops {
+			ip, ms := h.IP, ""
+			if ip == "" {
+				ip = sub.Render("silent")
+			}
+			if h.MS > 0 {
+				ms = text.Ms(h.MS)
+			}
+			out = append(out, " "+sub.Render(fit(fmt.Sprint(h.N), 4))+fit(ip, 18)+fit(ms, 10)+h.Name+"  "+sub.Render(h.CC))
+		}
+	}
+	return out
+}
+
 func orWaiting(s string) string {
 	if s == "" {
 		return "waiting"
@@ -427,6 +693,12 @@ func wrap(s string, w int) []string {
 	var out []string
 	line := ""
 	for _, word := range strings.Fields(s) {
+		for r := []rune(word); len(r) > max(w, 10); r = []rune(word) { // a fingerprint or a long address
+			if line != "" {
+				out, line = append(out, line), ""
+			}
+			out, word = append(out, string(r[:max(w, 10)])), string(r[max(w, 10):])
+		}
 		if line != "" && lipgloss.Width(line)+1+lipgloss.Width(word) > max(w, 10) {
 			out = append(out, line)
 			line = ""
@@ -445,12 +717,13 @@ var helpSections = []struct {
 	title string
 	rows  [][2]string
 }{
-	{"Everywhere", [][2]string{{"1 2 3 4", "Network, sites, servers, events"}, {"j k", "Down, up"}, {"Ctrl+D Ctrl+U", "Half a page"}, {"gg G", "Top, bottom"},
+	{"Everywhere", [][2]string{{"1 2 3 4 5", "Network, country, sites, servers, events"}, {"j k", "Down, up"}, {"Ctrl+D Ctrl+U", "Half a page"}, {"gg G", "Top, bottom"},
 		{"d D", "Longer, shorter time range"}, {"r", "Refresh, or check the site now"}, {"Ctrl+/ ?", "This card"}, {"q", "Quit"}}},
 	{"Sites and servers", [][2]string{{"Enter l", "Open"}, {"/", "Search"}, {"Tab Shift+Tab", "Next, previous group"}, {"f", "Only one status"}, {"s", "Sort"},
 		{"v Space", "Select a range, select one"}, {"y", "Put in a group"}, {"x", "Take out of the group, or remove"}, {"a", "Add"}}},
-	{"One site", [][2]string{{"Esc h", "Back"}, {"L", "Measure the limits"}, {"m", "Mark as your own server"}}},
-	{"Events", [][2]string{{"f", "Only one kind"}, {"/", "Search"}, {"Enter", "Open the site"}}},
+	{"One site", [][2]string{{"Esc h", "Back"}, {"I", "Find out everything again"}, {"L", "Measure the limits"}, {"m", "Mark as your own server"}}},
+	{"Country and events", [][2]string{{"f", "Only what is odd, only one kind"}, {"/", "Search"}, {"Enter", "Open"}}},
+	{"What the words mean", text.Meaning[:]},
 }
 
 func (a *app) helpPage(w int) []string {
@@ -463,7 +736,7 @@ func (a *app) helpPage(w int) []string {
 		blocks = append(blocks, append(b, ""))
 	}
 	if w >= 100 {
-		return append(columns(w-1, 3, blocks[0], blocks[1]), columns(w-1, 3, blocks[2], blocks[3])...)
+		return append(append(columns(w-1, 3, blocks[0], blocks[1]), columns(w-1, 3, blocks[2], blocks[3])...), blocks[4]...)
 	}
 	var out []string
 	for _, b := range blocks {

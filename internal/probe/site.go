@@ -2,6 +2,7 @@ package probe
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -213,15 +214,17 @@ func CheckSite(ctx context.Context, target string, known []netip.Addr) model.Rep
 		}
 		defer tc.Close()
 		trust := certProblem(tc.ConnectionState(), host)
-		code, note, took, err := get(tc, host)
-		step("Page", err == nil, took, pageDetail(code, note, err))
-		if trust != "" {
+		signed(&r, tc.ConnectionState())
+		a, err := get(tc, host)
+		r.Server, r.To = a.server, a.to
+		step("Page", err == nil, a.took, pageDetail(a, err))
+		if r.Trust = trust; trust != "" {
 			step("Certificate", false, 0, trust)
 		}
 		if err != nil {
 			return done(model.Unreachable, blame(r.Layers, "the page doesn't come: "+reason(err)))
 		}
-		return verdict(&r, done, code, note, trust)
+		return verdict(&r, done, a, trust)
 	}
 
 	// 4. no HTTPS: an older site, or one that is blocked by address
@@ -234,15 +237,16 @@ func CheckSite(ctx context.Context, target string, known []netip.Addr) model.Rep
 	}
 	if err == nil {
 		defer c.Close()
-		code, note, took, err := get(c, host)
-		step("Page", err == nil && note != "block page", took, pageDetail(code, note, err))
-		if note == "block page" {
+		a, err := get(c, host)
+		r.Server, r.To = a.server, a.to
+		step("Page", err == nil && a.note != "block page", a.took, pageDetail(a, err))
+		if a.note == "block page" {
 			r.Layers = append(r.Layers, "page")
 		}
 		if err != nil {
 			return done(model.Unreachable, blame(r.Layers, "the page doesn't come: "+reason(err)))
 		}
-		return verdict(&r, done, code, note, "")
+		return verdict(&r, done, a, "")
 	}
 	if port == 0 {
 		// not a website; a plain server still counts as up if it answers pings
@@ -256,15 +260,30 @@ func CheckSite(ctx context.Context, target string, known []netip.Addr) model.Rep
 	return done(model.Unreachable, blame(r.Layers, "the server doesn't answer: "+reason(err)))
 }
 
-func verdict(r *model.Report, done func(string, string) model.Report, code int, note, trust string) model.Report {
-	suffix := ""
+// signed notes who vouches for the site.
+func signed(r *model.Report, st tls.ConnectionState) {
+	if len(st.PeerCertificates) > 0 {
+		c := st.PeerCertificates[0]
+		r.Issuer, r.CertUntil = issuer(c), c.NotAfter.Unix()
+	}
+}
+
+func issuer(c *x509.Certificate) string {
+	if len(c.Issuer.Organization) > 0 {
+		return c.Issuer.Organization[0]
+	}
+	return c.Issuer.CommonName
+}
+
+func verdict(r *model.Report, done func(string, string) model.Report, a reply, trust string) model.Report {
+	code, suffix := a.code, ""
 	if trust != "" {
 		suffix = "; " + trust
 	}
 	switch {
 	case len(r.Layers) > 0:
 		return done(model.Filtered, blame(r.Layers, ""))
-	case note == "browser check":
+	case a.note == "browser check":
 		return done(model.Open, "asks for a browser check first"+suffix)
 	case code == 451 || code == 403:
 		return done(model.Refused, fmt.Sprintf("the site turns this address away (%d)%s", code, suffix))
@@ -355,37 +374,60 @@ func certProblem(st tls.ConnectionState, host string) string {
 	return "its certificate isn't from a known issuer"
 }
 
+// reply is what a web server answers to the request for its front page.
+type reply struct {
+	code   int
+	note   string // "browser check" or "block page"
+	took   float64
+	server string
+	to     string // the host it sends visitors to, if that is another one
+}
+
 // get asks for the front page on an open connection. It reads the head and at most 16 KB.
-func get(c net.Conn, host string) (code int, note string, took float64, err error) {
+func get(c net.Conn, host string) (a reply, err error) {
 	t := time.Now()
 	_ = c.SetDeadline(t.Add(httpTimeout))
 	req, err := http.NewRequest(http.MethodGet, "http://"+bracket(host)+"/", nil)
 	if err != nil {
-		return 0, "", 0, err
+		return a, err
 	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
+	browser(req)
 	req.Close = true
 	if err := req.Write(c); err != nil {
-		return 0, "", ms(t), err
+		a.took = ms(t)
+		return a, err
 	}
 	res, err := http.ReadResponse(bufio.NewReader(c), req)
+	a.took = ms(t)
 	if err != nil {
-		return 0, "", ms(t), err
+		return a, err
 	}
-	took = ms(t)
 	defer res.Body.Close()
+	a.code, a.server = res.StatusCode, res.Header.Get("Server")
+	if u, err := res.Location(); err == nil && u.Hostname() != host {
+		a.to = u.Hostname()
+	}
 	if res.Header.Get("Cf-Mitigated") == "challenge" {
-		return res.StatusCode, "browser check", took, nil
+		a.note = "browser check"
+		return a, nil
 	}
 	if res.StatusCode == 200 || res.StatusCode == 403 {
 		head, _ := io.ReadAll(io.LimitReader(res.Body, 16<<10))
-		if s := string(head); strings.Contains(s, "://10.10.34.3") || strings.Contains(s, "peyvandha.ir") {
-			return res.StatusCode, "block page", took, nil
+		if isBlockPage(head) {
+			a.note = "block page"
 		}
 	}
-	return res.StatusCode, "", took, nil
+	return a, nil
+}
+
+func browser(req *http.Request) {
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "en-US,en;q=0.5")
+}
+
+func isBlockPage(head []byte) bool {
+	return bytes.Contains(head, []byte("://10.10.34.3")) || bytes.Contains(head, []byte("peyvandha.ir"))
 }
 
 func bracket(host string) string {
@@ -395,13 +437,13 @@ func bracket(host string) string {
 	return host
 }
 
-func pageDetail(code int, note string, err error) string {
+func pageDetail(a reply, err error) string {
 	if err != nil {
 		return reason(err)
 	}
-	s := strconv.Itoa(code) + " " + http.StatusText(code)
-	if note != "" {
-		s += ", " + note
+	s := strconv.Itoa(a.code) + " " + http.StatusText(a.code)
+	if a.note != "" {
+		s += ", " + a.note
 	}
 	return s
 }

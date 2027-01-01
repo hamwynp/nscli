@@ -65,7 +65,7 @@ func want(t *testing.T, a *app, texts ...string) {
 func TestPagesFitAnyWindow(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
-	pages := [][]string{{"1"}, {"2"}, {"3"}, {"3", "enter"}, {"4"}, {"?"}}
+	pages := [][]string{{"1"}, {"2"}, {"2", "j", "enter"}, {"3"}, {"4"}, {"4", "enter"}, {"5"}, {"?"}}
 	for _, size := range [][2]int{{130, 40}, {80, 24}, {40, 12}, {20, 6}, {250, 70}} {
 		for _, p := range pages {
 			a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
@@ -88,7 +88,7 @@ func TestPagesFitAnyWindow(t *testing.T) {
 func TestSearchGroupSelect(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
-	press("2", "/", "g", "i", "t", "enter")
+	press("3", "/", "g", "i", "t", "enter")
 	want(t, a, "github.com", "gitlab.com", "1 / 2")
 	press("v", "j", "y", "c", "o", "d", "e", "enter")
 	want(t, a, "code")
@@ -100,7 +100,7 @@ func TestSearchGroupSelect(t *testing.T) {
 	if a.length() != 1 {
 		t.Error("still in the group")
 	}
-	press("2")
+	press("3")
 	a.group = 0
 	press("/", "g", "i", "t", "h", "u", "b", "enter", "x")
 	want(t, a, "Remove github.com and the history?")
@@ -117,7 +117,7 @@ func TestSearchGroupSelect(t *testing.T) {
 func TestDetailAndRanges(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
-	press("3", "enter")
+	press("4", "enter")
 	want(t, a, "example-shop.ir", "Uptime", "Last 24 hours")
 	press("d")
 	want(t, a, "Last 7 days")
@@ -134,11 +134,11 @@ func TestDetailAndRanges(t *testing.T) {
 func TestEvents(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
-	press("4")
+	press("5")
 	want(t, a, "2 sites went from open to refused: adobe.com, docker.com", "Only the national network works")
 	press("f")
 	want(t, a, "net only")
-	press("f", "f", "f", "f", "f", "f", "f", "/", "q", "u", "i", "c", "enter")
+	press("f", "f", "f", "f", "f", "f", "f", "f", "/", "q", "u", "i", "c", "enter")
 	if a.length() != 2 {
 		t.Error("search found", a.length())
 	}
@@ -147,7 +147,7 @@ func TestEvents(t *testing.T) {
 func TestNoKeyGuides(t *testing.T) {
 	t.Parallel()
 	a, press := start(t)
-	for _, v := range []string{"1", "2", "3", "4"} {
+	for _, v := range []string{"1", "2", "3", "4", "5"} {
 		press(v)
 		if s := ansi.Strip(a.View()); strings.Contains(s, "j/k") || strings.Contains(strings.ToLower(s), "esc ") {
 			t.Error("a key guide on page", v)
@@ -155,4 +155,30 @@ func TestNoKeyGuides(t *testing.T) {
 	}
 	press("?")
 	want(t, a, "Half a page")
+}
+
+func TestCountry(t *testing.T) {
+	a, press := start(t)
+	press("2")
+	want(t, a, "Seen from abroad", "Networks the world has a way to", "41,4")
+	press("/", "m", "o", "b", "i", "l", "e", "enter")
+	want(t, a, "Second Mobile", "Example Mobile")
+	if strings.Contains(a.View(), "Cloudflare") {
+		t.Error("the search lets everything through")
+	}
+	press("esc", "f")
+	if strings.Contains(a.View(), "Example Fiber") {
+		t.Error("f should hide what is as usual")
+	}
+	press("f", "j", "enter")
+	want(t, a, "as usual", "Usually", "Measured")
+	press("esc")
+	want(t, a, "Providers")
+}
+
+func TestDossier(t *testing.T) {
+	a, press := start(t)
+	a.Update(tea.WindowSizeMsg{Width: 150, Height: 220})
+	press("3", "/", "g", "i", "t", "h", "u", "b", "enter", "enter")
+	want(t, a, "Where it lives", "Example Cloud", "AS64512, Frankfurt am Main, DE", "What DNS servers say", "Registration", "Loads parts from", "Also on", "What changed")
 }

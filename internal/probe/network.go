@@ -33,6 +33,10 @@ type Country struct {
 	Refs     []string // reference points inside
 	Groups   []string // the group names people use for it
 	SpeedURL string
+
+	Gates     []int // the networks all traffic abroad has to go through
+	Providers []Provider
+	Resolvers []Resolver
 }
 
 var Countries = map[string]Country{
@@ -40,6 +44,43 @@ var Countries = map[string]Country{
 		Refs:     []string{"www.digikala.com:443", "www.aparat.com:443", "snapp.ir:443", "divar.ir:443", "www.irna.ir:443", "torob.com:443"},
 		Groups:   []string{"iran", "ir"},
 		SpeedURL: "http://mirror.iranserver.com/ubuntu/ls-lR.gz",
+		Gates:    []int{49666, 48159, 12880, 58224},
+		Providers: []Provider{
+			{49666, "TIC", "the state's gateway to abroad"},
+			{48159, "TIC, second network", "the state's gateway to abroad"},
+			{12880, "ITC", "the state's data network"},
+			{58224, "TCI (Mokhaberat)", "home lines"},
+			{197207, "MCI (Hamrah-e Aval)", "mobile"},
+			{44244, "Irancell", "mobile"},
+			{57218, "Rightel", "mobile"},
+			{31549, "Shatel", "home lines"},
+			{43754, "AsiaTech", "home lines, data centre"},
+			{39501, "Neda Gostar Saba", "home lines"},
+			{50810, "Mobinnet", "wireless"},
+			{49100, "Pishgaman", "home lines"},
+			{16322, "ParsOnline", "home lines"},
+			{42337, "Respina", "companies, data centre"},
+			{25184, "Afranet", "companies, data centre"},
+			{24631, "Fanap Telecom", "companies, data centre"},
+			{206065, "Pasargad Arian (Fanap)", "mobile, companies"},
+			{41881, "Fanava", "companies"},
+			{25124, "Datak", "home lines"},
+			{39074, "Sepanta", "companies"},
+			{51074, "Mabna", "companies"},
+			{6736, "IPM", "universities"},
+			{34918, "Pishgaman data centre", "data centre"},
+			{202468, "ArvanCloud", "cloud, CDN"},
+		},
+		Resolvers: []Resolver{
+			{"217.218.127.127", "TCI", true},
+			{"217.218.155.155", "TCI, second", true},
+			{"178.22.122.100", "Shecan", true},
+			{"78.157.42.100", "Electro", true},
+			{"185.55.226.26", "Begzar", true},
+			{"5.200.200.200", "5.200.200.200", true},
+			{"2.189.44.44", "2.189.44.44", true},
+			{"194.225.62.80", "IPM", true},
+		},
 	},
 }
 
@@ -271,6 +312,11 @@ var Protocols = []Protocol{
 	{"smtp", "Sending mail", "Mail apps, port 587", any3(banner("smtp.gmail.com:587", "220"), banner("smtp.office365.com:587", "220"))},
 	{"smtp25", "Mail servers", "Port 25, for running one's own", any3(banner("gmail-smtp-in.l.google.com:25", "220"), banner("mx.zoho.com:25", "220"))},
 	{"ntp", "Time (NTP)", "Setting the clock", any3(ntp("time.google.com:123"), ntp("time.cloudflare.com:123"))},
+	{"push", "Notifications", "Google's and Apple's servers for phones", any3(tcpTo("mtalk.google.com:5228"), tcpTo("1-courier.push.apple.com:5223"))},
+	{"telegram", "Telegram", "Straight to Telegram's servers", any3(tcpTo("149.154.167.50:443"), tcpTo("149.154.175.50:443"), tcpTo("91.108.56.130:443"))},
+	{"whatsapp", "WhatsApp", "Straight to WhatsApp's servers", any3(tcpTo("g.whatsapp.net:443"), tcpTo("g.whatsapp.net:5222"))},
+	{"signal", "Signal", "Straight to Signal's servers", anyTLS("chat.signal.org:443")},
+	{"tor", "Tor", "Straight to the Tor network", any3(anyTLS("199.58.81.140:443"), anyTLS("204.13.164.118:443"), anyTLS("193.23.244.244:443"))},
 	{"ping", "Ping", "ICMP to abroad", func(ctx context.Context) (string, error) {
 		for _, ip := range []string{"1.1.1.1", "8.8.8.8"} {
 			if Ping(ctx, ip, 3, 0.3, 0).OK {
@@ -359,6 +405,19 @@ func tlsTo(addr string) tryFunc {
 		defer c.Close()
 		host, _ := SplitHost(addr)
 		return "", tls.Client(c, &tls.Config{ServerName: host}).HandshakeContext(ctx)
+	}
+}
+
+// anyTLS is content with a certificate nobody vouches for: Signal and Tor sign their own.
+func anyTLS(addr string) tryFunc {
+	return func(ctx context.Context) (string, error) {
+		c, err := dial(ctx, "tcp", addr)
+		if err != nil {
+			return "", err
+		}
+		defer c.Close()
+		host, _ := SplitHost(addr)
+		return "", tls.Client(c, &tls.Config{ServerName: host, InsecureSkipVerify: true}).HandshakeContext(ctx) // #nosec: nothing is sent over it
 	}
 }
 

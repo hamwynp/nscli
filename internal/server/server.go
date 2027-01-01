@@ -19,6 +19,7 @@ import (
 	"github.com/hamwynp/nscli/internal/engine"
 	"github.com/hamwynp/nscli/internal/model"
 	"github.com/hamwynp/nscli/internal/probe"
+	"github.com/hamwynp/nscli/internal/text"
 )
 
 //go:embed web
@@ -135,6 +136,13 @@ func (s *Server) Handler() http.Handler {
 		v, err := s.site(r.FormValue("host"), model.RangeByID(r.FormValue("range")))
 		s.json(w, v, err)
 	})
+	mux.HandleFunc("GET /api/country", func(w http.ResponseWriter, _ *http.Request) {
+		s.cachedJSON(w, "country", func() (any, error) { return s.eng.CountryView() })
+	})
+	mux.HandleFunc("GET /api/item", func(w http.ResponseWriter, r *http.Request) {
+		v, err := s.item(r.FormValue("id"), model.RangeByID(r.FormValue("range")))
+		s.json(w, v, err)
+	})
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		v, err := s.events(r)
 		s.json(w, v, err)
@@ -203,6 +211,14 @@ func (s *Server) Handler() http.Handler {
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		return s.eng.Check(ctx, q.Hosts[0])
+	})
+	change("look", func(ctx context.Context, q Request) (any, error) {
+		if s.demo {
+			return nil, failure{http.StatusConflict, "this is the demo, nothing is measured"}
+		}
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return s.eng.Look(ctx, q.Hosts[0])
 	})
 	change("limits", func(ctx context.Context, q Request) (any, error) {
 		if s.demo {
@@ -307,29 +323,89 @@ func (s *Server) site(host string, rg model.Range) (*model.SiteDetail, error) {
 		return nil, err
 	}
 	limits, err := s.db.Limits(one[0].ID, 31)
+	if err != nil {
+		return nil, err
+	}
 	if len(limits) > 0 {
 		d.Limits, d.Past = &limits[0], limits[1:]
 	}
-	return d, err
+	if d.Events, err = s.db.Events(db.Filter{Site: host, Limit: 100}); err != nil {
+		return nil, err
+	}
+	for j, x := range list {
+		if j != i && x.AS != 0 && x.AS == d.Site.AS && len(d.Near) < 100 {
+			x.Domestic = s.eng.Domestic(x)
+			d.Near = append(d.Near, x)
+		}
+	}
+	if d.Dossier = s.db.Dossier(one[0].ID); d.Dossier != nil {
+		d.Sheets = text.Dossier(*d.Dossier, s.now())
+	}
+	if !s.demo {
+		s.eng.Wake(host, d.Dossier)
+	}
+	d.Looking = s.eng.Looking(host)
+	return d, nil
+}
+
+// item is the history of one thing in the Country view, with its sides.
+func (s *Server) item(id string, rg model.Range) (*model.Signal, error) {
+	it, err := s.db.Item(id)
+	if err != nil {
+		return nil, err
+	}
+	if it == nil {
+		return nil, failure{http.StatusNotFound, "nothing like that is watched"}
+	}
+	g := &model.Signal{Item: *it, Range: rg.ID}
+	add := func(id, name, unit string) error {
+		ps, err := s.db.Points(id, rg, s.now())
+		if err == nil && len(ps) > 0 {
+			g.Series = append(g.Series, model.Series{Name: name, Unit: unit, Points: ps})
+		}
+		return err
+	}
+	name := it.Name
+	if it.Group == "providers" {
+		name = "The world has a way to"
+	}
+	if err := add(id, name, it.Unit); err != nil {
+		return nil, err
+	}
+	if g.Series == nil {
+		g.Series = []model.Series{}
+	}
+	return g, add(id+"/up", "Answer pings", "networks")
 }
 
 // EventPage is a part of the events, newest first. Next is what to pass as before for the rest, 0 at the end.
 type EventPage struct {
 	Events []model.Event `json:"events"`
 	Next   int64         `json:"next,omitempty"`
+	Last   int64         `json:"last,omitempty"` // the newest id, before anything was left out
 }
 
 func (s *Server) events(r *http.Request) (*EventPage, error) {
-	before, _ := strconv.ParseInt(r.FormValue("before"), 10, 64)
+	num := func(k string) int64 { n, _ := strconv.ParseInt(r.FormValue(k), 10, 64); return n }
 	const n = 400
-	list, err := s.db.Events(r.FormValue("kind"), probe.Clean(r.FormValue("site")), r.FormValue("q"), before, n)
+	level := int(num("level"))
+	f := db.Filter{Kind: r.FormValue("kind"), Site: probe.Clean(r.FormValue("site")), Q: r.FormValue("q"), Before: num("before"), After: num("after"), Limit: n}
+	// many small changes at once are an important one, so the important ones are picked after folding
+	f.Level = min(level, model.Normal)
+	if item := r.FormValue("item"); item != "" {
+		f.Kind, f.Site = "country", item
+	}
+	list, err := s.db.Events(f)
 	if err != nil {
 		return nil, err
 	}
-	p := &EventPage{}
+	p := &EventPage{Last: f.After}
 	if len(list) == n {
 		p.Next = list[n-1].ID
 	}
-	p.Events = db.Fold(list)
+	if len(list) > 0 {
+		p.Last = list[0].ID
+	}
+	p.Events = slices.DeleteFunc(db.Fold(list), func(e model.Event) bool { return e.Level < level })
 	return p, nil
 }

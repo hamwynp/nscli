@@ -44,7 +44,7 @@ func (r *rig) look(t *testing.T, host string) {
 
 func (r *rig) events(t *testing.T) []string {
 	t.Helper()
-	l, err := r.DB.Events("", "", "", 0, 100)
+	l, err := r.DB.Events(db.Filter{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
