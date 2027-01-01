@@ -23,7 +23,7 @@ import (
 
 type Client struct {
 	http *http.Client
-	// Where says what it talks to: "home-server", "this computer" or "demo".
+	// Where says what it talks to: "my-server", "this computer" or "demo".
 	Where string
 	stop  func()
 }
