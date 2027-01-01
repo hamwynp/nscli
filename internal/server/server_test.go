@@ -111,7 +111,7 @@ func TestAPI(t *testing.T) {
 	if len(p.Events) != 2 || len(p.Events[0].Hosts) != 2 {
 		t.Errorf("%+v", p.Events)
 	}
-	if d.Dossier == nil || len(d.Sheets) < 8 || len(d.Near) == 0 || len(d.Events) == 0 {
+	if d.Dossier == nil || len(d.Load) < 4 || len(d.Sheets) < 8 || len(d.Near) == 0 || len(d.Events) == 0 {
 		t.Errorf("%d sheets, %d near, %d events", len(d.Sheets), len(d.Near), len(d.Events))
 	}
 	var land model.Country

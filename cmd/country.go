@@ -106,7 +106,7 @@ func showItem(c *client.Client, id string) error {
 	})
 }
 
-var siteFresh bool
+var siteFresh, siteKnown bool
 
 var siteCmd = &cobra.Command{
 	Use:   "site <host>",
@@ -115,7 +115,10 @@ var siteCmd = &cobra.Command{
 	RunE: func(_ *cobra.Command, args []string) error {
 		return with(func(c *client.Client) error {
 			d, err := c.Site(args[0], rangeFlag)
-			if err != nil || d.Dossier == nil || siteFresh {
+			if siteKnown && err != nil {
+				return err
+			}
+			if !siteKnown && (err != nil || d.Dossier == nil || siteFresh) {
 				// not on the list, or nobody looked yet
 				if !asJSON {
 					fmt.Fprintln(os.Stderr, "Looking, this takes up to half a minute.")
@@ -308,6 +311,7 @@ func watchOff() error {
 func init() {
 	countryCmd.Flags().StringVar(&rangeFlag, "range", "day", "hour, day, week, month, quarter or year, for one thing's history")
 	siteCmd.Flags().StringVar(&rangeFlag, "range", "day", "hour, day, week, month, quarter or year (with --json)")
+	siteCmd.Flags().BoolVar(&siteKnown, "known", false, "only what is known by now, without waiting")
 	siteCmd.Flags().BoolVar(&siteFresh, "fresh", false, "look again now")
 	watchCmd.Flags().BoolVar(&watchNotify, "notify", false, "send desktop notifications too")
 	watchCmd.Flags().BoolVar(&watchAll, "all", false, "every change, not only the important ones")
@@ -317,11 +321,13 @@ func init() {
 	sub("on", "Notifications from now on, also after a restart", watchOn)
 	sub("off", "No more notifications", watchOff)
 	sub("state", "Whether notifications are on", func() error {
-		state := "off"
-		if exec.Command("systemctl", "--user", "--quiet", "is-active", watchUnit).Run() == nil {
-			state = "on"
-		}
-		fmt.Println(state)
-		return nil
+		on := exec.Command("systemctl", "--user", "--quiet", "is-active", watchUnit).Run() == nil
+		return show(map[string]bool{"on": on}, func(w io.Writer) {
+			if on {
+				fmt.Fprintln(w, "on")
+			} else {
+				fmt.Fprintln(w, "off")
+			}
+		})
 	})
 }

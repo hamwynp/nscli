@@ -110,6 +110,7 @@ var (
 	eventCount int
 	eventKind  string
 	eventSite  string
+	eventThing string
 	eventAll   bool
 	eventTop   bool
 )
@@ -119,7 +120,7 @@ func eventLevel() int {
 	switch {
 	case eventTop:
 		return model.Important
-	case eventAll || eventSite != "" || eventKind == "about":
+	case eventAll || eventSite != "" || eventThing != "" || eventKind == "about":
 		return model.Minor
 	}
 	return model.Normal
@@ -131,7 +132,7 @@ var eventsCmd = &cobra.Command{
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(_ *cobra.Command, args []string) error {
 		return with(func(c *client.Client) error {
-			p, err := c.Events(client.EventQuery{Kind: eventKind, Site: eventSite, Q: strings.Join(args, ""), Level: eventLevel()})
+			p, err := c.Events(client.EventQuery{Kind: eventKind, Site: eventSite, Item: eventThing, Q: strings.Join(args, ""), Level: eventLevel()})
 			if err != nil {
 				return err
 			}
@@ -215,6 +216,7 @@ func init() {
 	sitesCmd.Flags().StringVarP(&siteStatus, "status", "s", "", "only open, filtered, refused or unreachable ones")
 	eventsCmd.Flags().IntVarP(&eventCount, "number", "n", 30, "how many")
 	eventsCmd.Flags().StringVarP(&eventKind, "kind", "k", "", "only net, country, site, about, proto, address, limits or monitor")
+	eventsCmd.Flags().StringVar(&eventThing, "thing", "", "only about one thing of the country, by its id in --json country")
 	eventsCmd.Flags().BoolVar(&eventTop, "important", false, "only what the whole country notices")
 	eventsCmd.Flags().BoolVar(&eventAll, "all", false, "small changes too")
 	eventsCmd.Flags().StringVar(&eventSite, "site", "", "only this site")

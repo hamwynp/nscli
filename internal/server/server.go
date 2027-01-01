@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -328,6 +329,13 @@ func (s *Server) site(host string, rg model.Range) (*model.SiteDetail, error) {
 	}
 	if len(limits) > 0 {
 		d.Limits, d.Past = &limits[0], limits[1:]
+		for _, g := range text.Limits(limits[0], s.now()) {
+			x := model.Sheet{ID: strings.ToLower(g.Title), Title: g.Title}
+			for _, r := range g.Rows {
+				x.Rows = append(x.Rows, model.Row{Name: r[0], Value: r[1]})
+			}
+			d.Load = append(d.Load, x)
+		}
 	}
 	if d.Events, err = s.db.Events(db.Filter{Site: host, Limit: 100}); err != nil {
 		return nil, err

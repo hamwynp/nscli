@@ -245,8 +245,9 @@ type SiteDetail struct {
 	Periods []Period `json:"periods"`
 	Report  *Report  `json:"report,omitempty"`
 	Limits  *Limits  `json:"limits,omitempty"`
-	Past    []Limits `json:"past,omitempty"` // earlier limits, newest first
-	Busy    bool     `json:"busy,omitempty"` // limits are being measured
+	Past    []Limits `json:"past,omitempty"`        // earlier limits, newest first
+	Load    []Sheet  `json:"limitSheets,omitempty"` // the limits in words
+	Busy    bool     `json:"busy,omitempty"`        // limits are being measured
 	Dossier *Dossier `json:"dossier,omitempty"`
 	Sheets  []Sheet  `json:"sheets,omitempty"`  // the dossier in words
 	Looking bool     `json:"looking,omitempty"` // it is being put together
