@@ -1,0 +1,8 @@
+/build/
+/releases/
+/nscli
+/nscli.exe
+/nstui/nstui
+*.db
+*.db-wal
+*.db-shm

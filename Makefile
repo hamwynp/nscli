@@ -1,14 +1,23 @@
-PREFIX := $(HOME)/.local
+PREFIX ?= $(HOME)/.local
 
-.PHONY: build install uninstall
+.PHONY: build test install uninstall deploy shots
 
 build:
-	go build -o nscli .
-	go build -o nstui ./nstui/
+	scripts/build.sh
+
+test:
+	go vet ./...
+	go test ./...
 
 install:
-	go build -o $(PREFIX)/bin/nscli .
-	go build -o $(PREFIX)/bin/nstui ./nstui/
+	PREFIX=$(PREFIX) scripts/install-local.sh
 
 uninstall:
 	rm -f $(PREFIX)/bin/nscli $(PREFIX)/bin/nstui
+
+# make deploy HOST=my-server
+deploy:
+	scripts/deploy.sh $(HOST)
+
+shots: build
+	scripts/shots.py docs/screenshots
